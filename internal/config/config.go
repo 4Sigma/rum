@@ -18,6 +18,7 @@ var (
 // It's designed to be extensible for future components.
 type Config struct {
 	Templates *TemplatesConfig `yaml:"templates,omitempty"`
+	Scaffold  *ScaffoldConfig  `yaml:"scaffold,omitempty"`
 }
 
 // TemplatesConfig holds configuration for template generation.
@@ -28,6 +29,15 @@ type TemplatesConfig struct {
 	Package string `yaml:"package"`
 	// Dirs contains glob patterns for template directories (e.g., "templates/**/*.tmpl")
 	Dirs []string `yaml:"dirs"`
+}
+
+// ScaffoldConfig holds configuration for project scaffolding
+type ScaffoldConfig struct {
+	Enabled     bool              `yaml:"enabled"`
+	TemplateDir string            `yaml:"template_dir"`
+	OutputDir   string            `yaml:"output_dir"`
+	Force       bool              `yaml:"force"`
+	Variables   map[string]string `yaml:"variables"`
 }
 
 // Load reads and parses the rum.yaml configuration file.
@@ -55,4 +65,9 @@ func Load(path string) (*Config, error) {
 // HasTemplates returns true if templates configuration is present.
 func (c *Config) HasTemplates() bool {
 	return c.Templates != nil && len(c.Templates.Dirs) > 0
+}
+
+// HasScaffold returns true if scaffold configuration is present and enabled.
+func (c *Config) HasScaffold() bool {
+	return c.Scaffold != nil && c.Scaffold.Enabled
 }

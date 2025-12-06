@@ -1,0 +1,144 @@
+# {{.AppName}}
+
+{{.AppDescription}}
+
+## Features
+
+- RESTful API with clean architecture
+- PostgreSQL database integration
+- Configuration management
+- Structured logging
+- Graceful shutdown
+- Health checks
+- CORS support
+- Hot reload in development
+
+## Project Structure
+
+```
+.
+├── backend/                # Go application
+│   ├── cmd/               # CLI commands
+│   ├── internal/
+│   │   ├── apps/web/      # HTTP server
+│   │   ├── config/        # Configuration management
+│   │   ├── domain/        # Domain models
+│   │   ├── http/          # Controllers & middleware
+│   │   ├── repository/    # Data access layer
+│   │   └── service/       # Business logic
+│   ├── main.go            # Application entry point
+│   ├── config.yaml        # Configuration file
+│   ├── go.mod             # Go modules
+│   ├── Dockerfile         # Production container
+│   └── Makefile           # Common tasks
+├── frontend/              # Frontend application (placeholder)
+├── infra/                 # Infrastructure as Code (placeholder)
+└── scripts/               # Utility scripts (placeholder)
+```
+
+## Getting Started
+
+### Prerequisites
+
+- Go 1.21+
+- PostgreSQL 14+
+- Redis (optional)
+
+### Configuration
+
+Copy the example configuration and adjust as needed:
+
+```bash
+cp config.yaml.example config.yaml
+```
+
+### Database Setup
+
+Run migrations:
+
+```bash
+cd backend
+psql -U {{.DBUser}} -d {{.DBName}} -f internal/repository/postgresql/migration/001_init_db.sql
+```
+
+### Running the Application
+
+Development mode with hot reload:
+
+```bash
+cd backend
+docker-compose up
+```
+
+Or run directly:
+
+```bash
+cd backend
+go run main.go serve
+```
+
+### Available Commands
+
+```bash
+cd backend
+
+# Start the server
+go run main.go serve
+
+# Display configuration
+go run main.go config
+
+# Show help
+go run main.go --help
+
+# Or use Make
+make help
+make run
+make test
+```
+
+## Development
+
+### Building
+
+```bash
+cd backend
+make build
+# or
+go build -o app main.go
+```
+
+### Running Tests
+
+```bash
+cd backend
+make test
+# or
+go test ./...
+```
+
+### Docker
+
+Build production image:
+
+```bash
+cd backend
+make docker-build
+# or
+docker build -t {{.AppName}} .
+```
+
+Run container:
+
+```bash
+docker run -p 8080:8080 {{.AppName}}
+```
+
+## API Endpoints
+
+- `GET /health` - Health check
+- `GET /api/v1/...` - API endpoints
+
+## License
+
+{{.License}}

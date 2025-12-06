@@ -29,40 +29,6 @@ var rootCmd = &cobra.Command{
 	Version: version,
 }
 
-var genCmd = &cobra.Command{
-	Use:     "gen",
-	Aliases: []string{"generate"},
-	Short:   "Generate code from rum.yaml configuration",
-	Long: `Generate code based on the rum.yaml configuration file.
-
-This command reads the rum.yaml file in the current directory and generates
-code for all configured components (templates, services, etc.).
-
-Example rum.yaml:
-
-  templates:
-    root: "."                        # where templates_gen.go is generated
-    package: "main"                  # package name
-    dirs:
-      - "templates/**/*.tmpl"        # recursive glob pattern
-
-Example structure:
-  myproject/
-  ├── templates/
-  │   ├── openapi/
-  │   │   └── api.yaml.tmpl
-  │   └── pages/
-  │       └── home.html.tmpl
-  ├── templates_gen.go               # generated
-  └── rum.yaml
-
-Usage with go:generate:
-  Add this comment to any Go file:
-  //go:generate rum gen
-`,
-	RunE: runGenerate,
-}
-
 var initCmd = &cobra.Command{
 	Use:   "init",
 	Short: "Initialize a new rum.yaml configuration file",
@@ -70,10 +36,46 @@ var initCmd = &cobra.Command{
 	RunE:  runInit,
 }
 
+var (
+	forceScaffold bool
+)
+
+var scaffoldCmd = &cobra.Command{
+	Use:   "scaffold",
+	Short: "Generate a complete project structure from templates",
+	Long: `Generate a complete project structure based on the scaffold configuration in rum.yaml.
+
+This command creates a new project with a predefined structure including:
+- CLI commands
+- HTTP server setup
+- Configuration management
+- Domain models
+- Repository and service layers
+- Middleware and controllers
+- Database migrations
+
+Example rum.yaml scaffold configuration:
+
+  scaffold:
+    enabled: true
+    template_dir: "templates/project"
+    output_dir: "../myapp"
+    variables:
+      Module: "github.com/user/myapp"
+      AppName: "myapp"
+      AppDescription: "My awesome application"
+      DBUser: "postgres"
+      DBPassword: "password"
+      DBName: "mydb"
+`,
+	RunE: runScaffold,
+}
+
 func init() {
 	rootCmd.PersistentFlags().StringVarP(&cfgFile, "config", "c", "rum.yaml", "config file path")
-	rootCmd.AddCommand(genCmd)
+	scaffoldCmd.Flags().BoolVarP(&forceScaffold, "force", "f", false, "overwrite existing files in output directory")
 	rootCmd.AddCommand(initCmd)
+	rootCmd.AddCommand(scaffoldCmd)
 }
 
 func runGenerate(cmd *cobra.Command, args []string) error {
@@ -106,6 +108,37 @@ func runGenerate(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
+func runScaffold(cmd *cobra.Command, args []string) error {
+	cfg, err := config.Load(cfgFile)
+	if err != nil {
+		return fmt.Errorf("loading config: %w", err)
+	}
+
+	if !cfg.HasScaffold() {
+		return fmt.Errorf("scaffold configuration not found or disabled in %s", cfgFile)
+	}
+
+	// Override force flag from command line if provided
+	if forceScaffold {
+		cfg.Scaffold.Force = true
+	}
+
+	fmt.Printf("Scaffolding project to %s...\n", cfg.Scaffold.OutputDir)
+
+	gen := generator.NewScaffoldGenerator(cfg.Scaffold)
+	if err := gen.Generate(); err != nil {
+		return fmt.Errorf("scaffolding project: %w", err)
+	}
+
+	fmt.Println("\n✓ Project scaffolded successfully!")
+	fmt.Printf("\nNext steps:\n")
+	fmt.Printf("  cd %s\n", cfg.Scaffold.OutputDir)
+	fmt.Printf("  cd backend && go mod tidy\n")
+	fmt.Printf("  cd backend && go run main.go serve\n")
+
+	return nil
+}
+
 func runInit(cmd *cobra.Command, args []string) error {
 	if _, err := os.Stat(cfgFile); err == nil {
 		return fmt.Errorf("%s already exists", cfgFile)
@@ -123,6 +156,24 @@ templates:
   # Template directories (glob patterns, supports **)
   dirs:
     - "templates/**/*.tmpl"
+
+# Project scaffolding configuration
+# Uncomment to enable project generation
+# scaffold:
+#   enabled: true
+#   template_dir: "templates/project"
+#   output_dir: "../myapp"
+#   force: false  # Set to true to overwrite existing files
+#   variables:
+#     Module: "github.com/user/myapp"
+#     AppName: "myapp"
+#     AppDescription: "My awesome application"
+#     AppLongDescription: "A comprehensive application built with Go"
+#     DBUser: "postgres"
+#     DBPassword: "password"
+#     DBName: "mydb"
+#     JWTSecret: "change-me-in-production"
+#     License: "MIT"
 
 # Future components (not yet implemented):
 # services:

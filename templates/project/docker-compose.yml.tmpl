@@ -1,0 +1,131 @@
+---
+services:
+  # POSTGRESQL DATABASE
+  db:
+    image: timescale/timescaledb:2.22.1-pg16
+    container_name: "{{.AppName}}-postgresql"
+    networks:
+      - {{.AppName}}
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: mydb
+    # command: postgres -c 'log_statement=all' -c 'log_min_messages=INFO'
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./backend/internal/repository/postgresql/migration/:/docker-entrypoint-initdb.d/
+    ports:
+      - 5432:5432
+
+  # GO BACKEND SERVER
+  backend:
+    container_name: "{{.AppName}}-backend"
+    depends_on:
+      db:
+        condition: service_healthy
+    build:
+      dockerfile: Dockerfile.dev
+      context: ./backend/
+    pull_policy: always
+    env_file:
+      - ./backend/.env
+    environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      - OTEL_EXPORTER_OTLP_HEADERS=${OTEL_EXPORTER_OTLP_HEADERS:-}
+    ports:
+      - 2345:2345  # Delve debugger
+    networks:
+      - {{.AppName}}
+    volumes:
+      - ./backend:/app
+      - golang-build-cache:/tmp/.cache
+      - media-storage:/storage/MEDIA
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.backend.priority=15"
+      - "traefik.http.routers.backend.rule=PathPrefix(`/api`)"
+      - "traefik.http.routers.backend.service=backend"
+      - "traefik.http.routers.backend.entrypoints=web"
+      - "traefik.http.services.backend.loadbalancer.server.port=8080"
+
+  # FRONTEND (Uncomment when ready to use)
+  # frontend:
+  #   mem_limit: 512m
+  #   mem_reservation: 512M
+  #   cpus: 2
+  #   container_name: "{{.AppName}}-frontend"
+  #   build:
+  #     context: frontend
+  #     dockerfile: Dockerfile.dev
+  #   networks:
+  #     - {{.AppName}}
+  #   volumes:
+  #     - ./frontend/:/app
+  #     - /app/.vite
+  #     - /app/node_modules/
+  #   labels:
+  #     - "traefik.enable=true"
+  #     - "traefik.http.routers.frontend.priority=1"
+  #     - "traefik.http.routers.frontend.rule=PathPrefix(`/`)"
+  #     - "traefik.http.routers.frontend.entrypoints=web"
+  #     - "traefik.http.services.frontend.loadbalancer.server.port=3000"
+
+  # REDIS CACHE
+  redis:
+    image: "redis:alpine"
+    container_name: "{{.AppName}}-redis"
+    volumes:
+      - redis-data:/data
+    networks:
+      - {{.AppName}}
+    ports:
+      - 6379:6379
+
+  # MAILPIT (Email testing)
+  mailpit:
+    image: axllent/mailpit
+    container_name: "{{.AppName}}-mailpit"
+    ports:
+      - 8025:8025  # Web UI
+      - 1025:1025  # SMTP
+    networks:
+      - {{.AppName}}
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: 1
+      MP_SMTP_AUTH_ALLOW_INSECURE: 1
+
+  # TRAEFIK REVERSE PROXY
+  reverse-proxy:
+    image: traefik:v3.3
+    container_name: "{{.AppName}}-traefik"
+    command:
+      - --api.insecure=true
+      - --providers.docker
+      - --entrypoints.web.address=:5000
+      - --accesslog=true
+    ports:
+      - "5000:5000"  # Main entry point
+      - "8081:8080"  # Traefik dashboard
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - {{.AppName}}
+
+volumes:
+  postgres-data:
+    driver: local
+  redis-data:
+    driver: local
+  golang-build-cache:
+    driver: local
+  media-storage:
+    driver: local
+
+networks:
+  {{.AppName}}:
+    name: {{.AppName}}
