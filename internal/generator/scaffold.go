@@ -9,14 +9,51 @@ import (
 	"github.com/4Sigma/rum/internal/config"
 )
 
+// TemplateData holds all the data passed to templates
+type TemplateData struct {
+	// Project configuration
+	Module             string
+	AppName            string
+	AppDescription     string
+	AppLongDescription string
+	License            string
+
+	// Database configuration
+	DBUser     string
+	DBPassword string
+	DBName     string
+
+	// Security configuration
+	JWTSecret string
+
+	// Version configuration
+	GoVersion         string
+	AlpineVersion     string
+	PostgreSQLVersion string
+}
+
 // ScaffoldGenerator generates a complete project structure from templates
 type ScaffoldGenerator struct {
-	config *config.ScaffoldConfig
+	config        *config.ScaffoldConfig
+	oneTimeFiles  map[string]bool // Files to generate only if they don't exist
 }
 
 // NewScaffoldGenerator creates a new scaffold generator
 func NewScaffoldGenerator(cfg *config.ScaffoldConfig) *ScaffoldGenerator {
-	return &ScaffoldGenerator{config: cfg}
+	// Initialize list of one-time files (generated only if they don't exist)
+	oneTimeFiles := map[string]bool{
+		"backend/sqlc.yaml": true, // Default one-time file
+	}
+
+	// Add configured one-time files
+	for _, file := range cfg.OneTimeFiles {
+		oneTimeFiles[file] = true
+	}
+
+	return &ScaffoldGenerator{
+		config:       cfg,
+		oneTimeFiles: oneTimeFiles,
+	}
 }
 
 // Generate creates the project structure
@@ -86,6 +123,16 @@ func (g *ScaffoldGenerator) processTemplate(templatePath string) error {
 	outputRelPath := relPath[:len(relPath)-len(".tmpl")]
 	outputPath := filepath.Join(g.config.OutputDir, outputRelPath)
 
+	// Check if this is a one-time file
+	if g.oneTimeFiles[outputRelPath] {
+		// Check if file already exists
+		if _, err := os.Stat(outputPath); err == nil {
+			// File exists, skip it
+			fmt.Printf("Skipped (already exists): %s\n", outputPath)
+			return nil
+		}
+	}
+
 	// Create output directory
 	outputDir := filepath.Dir(outputPath)
 	if err := os.MkdirAll(outputDir, 0755); err != nil {
@@ -105,11 +152,74 @@ func (g *ScaffoldGenerator) processTemplate(templatePath string) error {
 	}
 	defer outFile.Close()
 
-	// Execute template with variables
-	if err := tmpl.Execute(outFile, g.config.Variables); err != nil {
+	// Build template data from configuration
+	data := g.buildTemplateData()
+
+	// Execute template with data
+	if err := tmpl.Execute(outFile, data); err != nil {
 		return fmt.Errorf("executing template %s: %w", templatePath, err)
 	}
 
 	fmt.Printf("Generated: %s\n", outputPath)
 	return nil
+}
+
+// buildTemplateData constructs the template data from configuration
+func (g *ScaffoldGenerator) buildTemplateData() *TemplateData {
+	data := &TemplateData{
+		// Default versions
+		GoVersion:         "1.25",
+		AlpineVersion:     "3.22",
+		PostgreSQLVersion: "17",
+	}
+
+	// Load from variables map
+	if g.config.Variables != nil {
+		if v, ok := g.config.Variables["Module"]; ok {
+			data.Module = v
+		}
+		if v, ok := g.config.Variables["AppName"]; ok {
+			data.AppName = v
+		}
+		if v, ok := g.config.Variables["AppDescription"]; ok {
+			data.AppDescription = v
+		}
+		if v, ok := g.config.Variables["AppLongDescription"]; ok {
+			data.AppLongDescription = v
+		}
+		if v, ok := g.config.Variables["License"]; ok {
+			data.License = v
+		}
+		if v, ok := g.config.Variables["DBUser"]; ok {
+			data.DBUser = v
+		}
+		if v, ok := g.config.Variables["DBPassword"]; ok {
+			data.DBPassword = v
+		}
+		if v, ok := g.config.Variables["DBName"]; ok {
+			data.DBName = v
+		}
+		if v, ok := g.config.Variables["JWTSecret"]; ok {
+			data.JWTSecret = v
+		}
+	}
+
+	// Override with backend config if present
+	if g.config.Backend != nil {
+		if g.config.Backend.GoVersion != "" {
+			data.GoVersion = g.config.Backend.GoVersion
+		}
+		if g.config.Backend.AlpineVersion != "" {
+			data.AlpineVersion = g.config.Backend.AlpineVersion
+		}
+	}
+
+	// Override with docker-compose config if present
+	if g.config.DockerCompose != nil {
+		if g.config.DockerCompose.PostgreSQLVersion != "" {
+			data.PostgreSQLVersion = g.config.DockerCompose.PostgreSQLVersion
+		}
+	}
+
+	return data
 }

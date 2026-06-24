@@ -3,6 +3,7 @@ module github.com/4Sigma/rum
 go 1.25
 
 require (
+	github.com/alexedwards/scs/v2 v2.9.0
 	github.com/spf13/cobra v1.10.1
 	go.opentelemetry.io/otel v1.38.0
 	go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc v0.14.0

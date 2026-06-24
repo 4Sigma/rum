@@ -78,36 +78,6 @@ func init() {
 	rootCmd.AddCommand(scaffoldCmd)
 }
 
-func runGenerate(cmd *cobra.Command, args []string) error {
-	cfg, err := config.Load(cfgFile)
-	if err != nil {
-		return fmt.Errorf("loading config: %w", err)
-	}
-
-	generated := false
-
-	// Generate templates if configured
-	if cfg.HasTemplates() {
-		fmt.Println("Generating templates...")
-		gen := generator.NewTemplatesGenerator(cfg.Templates)
-		if err := gen.Generate(); err != nil {
-			return fmt.Errorf("generating templates: %w", err)
-		}
-		generated = true
-	}
-
-	// Future: Add other generators here
-	// if cfg.HasServices() { ... }
-	// if cfg.HasRepositories() { ... }
-
-	if !generated {
-		fmt.Println("No components configured in rum.yaml. Nothing to generate.")
-		fmt.Println("Run 'rum init' to create a sample configuration.")
-	}
-
-	return nil
-}
-
 func runScaffold(cmd *cobra.Command, args []string) error {
 	cfg, err := config.Load(cfgFile)
 	if err != nil {
@@ -160,6 +130,9 @@ templates:
 # Project scaffolding configuration
 # Uncomment to enable project generation
 # scaffold:
+#   backend:
+#     GoVersion: "1.22"
+#     AlpineVersion: "3.22"
 #   enabled: true
 #   template_dir: "templates/project"
 #   output_dir: "../myapp"

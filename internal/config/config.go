@@ -31,13 +31,27 @@ type TemplatesConfig struct {
 	Dirs []string `yaml:"dirs"`
 }
 
+// BackendConfig holds backend-specific configuration
+type BackendConfig struct {
+	GoVersion     string `yaml:"GoVersion"`
+	AlpineVersion string `yaml:"AlpineVersion"`
+}
+
+// DockerComposeConfig holds docker-compose specific configuration
+type DockerComposeConfig struct {
+	PostgreSQLVersion string `yaml:"PostgreSQLVersion"`
+}
+
 // ScaffoldConfig holds configuration for project scaffolding
 type ScaffoldConfig struct {
-	Enabled     bool              `yaml:"enabled"`
-	TemplateDir string            `yaml:"template_dir"`
-	OutputDir   string            `yaml:"output_dir"`
-	Force       bool              `yaml:"force"`
-	Variables   map[string]string `yaml:"variables"`
+	Backend       *BackendConfig       `yaml:"backend,omitempty"`
+	DockerCompose *DockerComposeConfig `yaml:"docker_compose,omitempty"`
+	Enabled       bool                 `yaml:"enabled"`
+	TemplateDir   string               `yaml:"template_dir"`
+	OutputDir     string               `yaml:"output_dir"`
+	Force         bool                 `yaml:"force"`
+	Variables     map[string]string    `yaml:"variables"`
+	OneTimeFiles  []string             `yaml:"one_time_files,omitempty"` // Files to generate only once
 }
 
 // Load reads and parses the rum.yaml configuration file.
