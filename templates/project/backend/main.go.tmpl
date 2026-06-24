@@ -6,13 +6,13 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-
-	"{{.Module}}/cmd"
 )
 
 func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+
+	fmt.Println("Starting application...")
 
 	// Handle graceful shutdown
 	sigChan := make(chan os.Signal, 1)
@@ -23,4 +23,7 @@ func main() {
 		fmt.Println("\nShutting down gracefully...")
 		cancel()
 	}()
+
+	<-ctx.Done()
+	fmt.Println("Application stopped.")
 }

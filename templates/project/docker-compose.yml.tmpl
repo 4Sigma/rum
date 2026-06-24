@@ -2,14 +2,15 @@
 services:
   # POSTGRESQL DATABASE
   db:
-    image: timescale/timescaledb:2.22.1-pg16
-    container_name: "{{.AppName}}-postgresql"
+    # image: timescale/timescaledb:2.22.1-pg16
+    image: postgres:{{ .PostgreSQLVersion }}
+    container_name: "{{ .AppName }}-postgresql"
     networks:
-      - {{.AppName}}
+      - {{ .AppName }}
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: password
-      POSTGRES_DB: mydb
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
     # command: postgres -c 'log_statement=all' -c 'log_min_messages=INFO'
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
@@ -24,7 +25,7 @@ services:
 
   # GO BACKEND SERVER
   backend:
-    container_name: "{{.AppName}}-backend"
+    container_name: "{{ .AppName }}-backend"
     depends_on:
       db:
         condition: service_healthy
@@ -40,7 +41,7 @@ services:
     ports:
       - 2345:2345  # Delve debugger
     networks:
-      - {{.AppName}}
+      - {{ .AppName }}
     volumes:
       - ./backend:/app
       - golang-build-cache:/tmp/.cache
@@ -58,12 +59,12 @@ services:
   #   mem_limit: 512m
   #   mem_reservation: 512M
   #   cpus: 2
-  #   container_name: "{{.AppName}}-frontend"
+  #   container_name: "{{ .AppName }}-frontend"
   #   build:
   #     context: frontend
   #     dockerfile: Dockerfile.dev
   #   networks:
-  #     - {{.AppName}}
+  #     - {{ .AppName }}
   #   volumes:
   #     - ./frontend/:/app
   #     - /app/.vite
@@ -78,23 +79,23 @@ services:
   # REDIS CACHE
   redis:
     image: "redis:alpine"
-    container_name: "{{.AppName}}-redis"
+    container_name: "{{ .AppName }}-redis"
     volumes:
       - redis-data:/data
     networks:
-      - {{.AppName}}
+      - {{ .AppName }}
     ports:
       - 6379:6379
 
   # MAILPIT (Email testing)
   mailpit:
     image: axllent/mailpit
-    container_name: "{{.AppName}}-mailpit"
+    container_name: "{{ .AppName }}-mailpit"
     ports:
       - 8025:8025  # Web UI
       - 1025:1025  # SMTP
     networks:
-      - {{.AppName}}
+      - {{ .AppName }}
     environment:
       MP_SMTP_AUTH_ACCEPT_ANY: 1
       MP_SMTP_AUTH_ALLOW_INSECURE: 1
@@ -102,7 +103,7 @@ services:
   # TRAEFIK REVERSE PROXY
   reverse-proxy:
     image: traefik:v3.3
-    container_name: "{{.AppName}}-traefik"
+    container_name: "{{ .AppName }}-traefik"
     command:
       - --api.insecure=true
       - --providers.docker
@@ -114,7 +115,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     networks:
-      - {{.AppName}}
+      - {{ .AppName }}
 
 volumes:
   postgres-data:
@@ -127,5 +128,5 @@ volumes:
     driver: local
 
 networks:
-  {{.AppName}}:
-    name: {{.AppName}}
+  {{ .AppName }}:
+    name: {{ .AppName }}

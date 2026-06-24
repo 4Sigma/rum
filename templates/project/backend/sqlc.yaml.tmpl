@@ -1,0 +1,25 @@
+version: "2"
+sql:
+  - engine: "postgresql"
+    queries:
+      - "./internal/repository/postgresql/sqlc/sql/*.sql"
+    schema: "internal/repository/postgresql/migration/*.sql"
+    gen:
+      go:
+        package: "sqlc"
+        out: "internal/repository/postgresql/sqlc"
+        sql_package: "pgx/v5"
+        emit_pointers_for_null_types: false
+        query_parameter_limit: 0
+        overrides:
+          - db_type: "uuid"
+            go_type:
+              import: "github.com/google/uuid"
+              package: "uuid"
+              type: "UUID"
+          - db_type: "uuid"
+            nullable: true
+            go_type:
+              import: "github.com/google/uuid"
+              package: "uuid"
+              type: "NullUUID"
