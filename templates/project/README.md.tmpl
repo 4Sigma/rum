@@ -84,7 +84,7 @@ go run . user create --email you@example.com   # prompts for the password
 go run . serve
 ```
 
-Or run everything, with hot reload, in containers: `docker compose up`, then
+Or run everything, with hot reload, in containers (after the first setup above): `docker compose up`, then
 `docker compose exec backend ...` for the commands above.
 
 Host ports are fixed in `docker-compose.yml`. If one is taken, remap it in a
