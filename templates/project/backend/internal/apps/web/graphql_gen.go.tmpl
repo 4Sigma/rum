@@ -2,6 +2,9 @@
 package web
 
 import (
+{{- if .Features.Subscriptions}}
+	"context"
+{{- end}}
 	"log/slog"
 	"net/http"
 {{- if .Features.Subscriptions}}
@@ -76,6 +79,57 @@ func restrictWebSocketOrigin(next http.Handler, allowedOrigins []string) http.Ha
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// DefaultWebSocketRecheckInterval bounds how long a subscription outlives the
+// credentials that opened it.
+const DefaultWebSocketRecheckInterval = 30 * time.Second
+
+const recheckTimeout = 10 * time.Second
+
+// EndWebSocketOnAuthLoss cancels a WebSocket connection (and with it every
+// subscription on it) once check, run every interval against the handshake
+// request, fails. Authentication otherwise happens only at the handshake, so a
+// logged-out session or a revoked API key would keep streaming. check fails
+// closed: any error, including an unreachable store, ends the connection and
+// the client has to reconnect. Plain HTTP requests pass through untouched.
+//
+// check receives a clone of the handshake request on a fresh context, so
+// nothing loaded at the handshake (session data) can answer for the store.
+// The socket is closed with a normal closure: gqlgen offers no hook to pick
+// another close code.
+func EndWebSocketOnAuthLoss(next http.Handler, interval time.Duration, check func(*http.Request) error, logger *slog.Logger) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.Header.Values("Upgrade")) == 0 {
+			next.ServeHTTP(w, r)
+			return
+		}
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		// Cloned here: gqlgen keeps reading r.Header while the connection lives.
+		go recheckEvery(ctx, cancel, interval, check, r.Clone(context.Background()), logger)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func recheckEvery(ctx context.Context, cancel context.CancelFunc, interval time.Duration, check func(*http.Request) error, r *http.Request, logger *slog.Logger) {
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		cctx, ccancel := context.WithTimeout(context.Background(), recheckTimeout)
+		err := check(r.WithContext(cctx))
+		ccancel()
+		if err != nil {
+			logger.InfoContext(ctx, "closing websocket: credentials no longer valid", "error", err)
+			cancel()
+			return
+		}
+	}
 }
 
 func originHosts(origins []string) []string {

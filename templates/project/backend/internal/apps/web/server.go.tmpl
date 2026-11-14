@@ -135,7 +135,15 @@ func (s *Server) mountPublicRoutes(r chi.Router) {
 {{- if .Features.Auth}}
 
 func (s *Server) mountAuthenticatedRoutes(r chi.Router) {
-	r.Use(auth.Middleware(auth.Options{
+	r.Use(auth.Middleware(s.authOptions()))
+	r.Get("/me", s.me)
+{{- if .Features.GraphQL}}
+	s.mountGraphQLRoutes(r)
+{{- end}}
+}
+
+func (s *Server) authOptions() auth.Options {
+	return auth.Options{
 {{- if .Features.Session}}
 		Sessions: s.sessions,
 {{- end}}
@@ -143,11 +151,7 @@ func (s *Server) mountAuthenticatedRoutes(r chi.Router) {
 		APIKeys:      s.store,
 		APIKeyPrefix: s.cfg.APIKey.Prefix,
 {{- end}}
-	}))
-	r.Get("/me", s.me)
-{{- if .Features.GraphQL}}
-	s.mountGraphQLRoutes(r)
-{{- end}}
+	}
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
@@ -164,6 +168,12 @@ func (s *Server) mountGraphQLRoutes(r chi.Router) {
 	schema := graph.NewExecutableSchema(graph.Config{
 		Resolvers: graph.NewResolver(s.logger{{if .Features.Auth}}, s.authz{{end}}),
 	})
-	r.Handle("/graphql", NewGraphQLHandler(schema, s.logger, s.cfg.HTTP.AllowedOrigins))
+	h := NewGraphQLHandler(schema, s.logger, s.cfg.HTTP.AllowedOrigins)
+{{- if and .Features.Auth .Features.Subscriptions}}
+	// Authentication runs at the WebSocket handshake only: keep checking it
+	// while subscriptions are open.
+	h = EndWebSocketOnAuthLoss(h, DefaultWebSocketRecheckInterval, auth.Recheck(s.authOptions()), s.logger)
+{{- end}}
+	r.Handle("/graphql", h)
 }
 {{- end}}
