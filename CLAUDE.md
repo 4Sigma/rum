@@ -11,26 +11,26 @@ Rum (`github.com/4Sigma/rum`) is two things in one Go module:
 
 Status: early development. The README and `templates/project/README_TEMPLATES.md` describe a richer generated structure than the templates that currently exist on disk — treat README_TEMPLATES as intent, the `templates/project/` tree as ground truth.
 
-## North Star — Rum is NOT a framework
+## North Star — small modules yes, control flow no
 
-**Rum is a scaffolding / code-generation tool. It must never become a mini-framework.** The product generates plain, idiomatic Go that the user *owns* and edits freely. It does not impose a runtime the generated app must obey.
+Rum is an **ecosystem of small, independent Go modules** (`github.com/rum-go-framework/<name>`, one repo + `go.mod` each) plus this **scaffold CLI** that generates a project wired to them. Design: `docs/superpowers/specs/2026-11-14-rum-ecosystem-design.md`.
 
-This is a hard design constraint, not a preference. When asked to implement a feature, **actively judge whether it pushes Rum toward becoming a framework. If it does, stop and warn the user before implementing**, then help redesign it the scaffold way. Be critical of proposed features — the goal is to help design the *product* correctly, not to say yes.
+- **Modules** hold the code whose fixes must reach every project with a dependency bump (authn, session, apikey, password, authz, mail, storage, ...). Stdlib-first, minimal deps; heavy SDK backends live in submodules with their own `go.mod`.
+- **Generated code** owns the wiring (router, routes, middleware order, config, schema, sqlc queries, policies, AuthContext). The user owns and edits it.
 
-Smells that mean "this is turning into a framework" (warn on these):
-- A required runtime package the generated app *must* import to function (vs. optional, deletable helpers).
-- Base types / interfaces / abstract controllers the user is forced to implement or embed.
-- A custom router, DI container, ORM, lifecycle/bootstrap layer, or plugin system.
-- Config knobs that exist to drive runtime behavior rather than to fill a template once.
-- Generated code that calls back into Rum at runtime instead of standing alone.
-- "Magic" — reflection, registration side-effects, conventions the user can't see in their own code.
+Small interfaces the app implements (like `scs.Store`, `session.CredentialStore`) are fine. **Rum must still never become a framework.** When asked to implement a feature, judge whether it crosses that line; if it does, stop and warn the user before implementing, and help redesign it. Be critical, not agreeable.
 
-Principles that keep it a scaffold:
-- **Codegen over abstraction.** Emit concrete code, not a layer that hides it.
-- **Generated code is forkable and deletable.** After scaffolding, the user's project should compile and run with zero `github.com/4Sigma/rum` runtime dependency, or with only optional, easily-removed helpers.
-- **Stdlib-first.** Prefer `net/http`, `database/sql`, `log/slog` shapes the user already knows.
-- **Templates own structure; the tool only fills blanks.** No behavior smuggled into the binary.
-- **Runtime packages (`http`, `otel`, `crypto`) stay small, optional, and copy-paste-able** — convenience, never a contract.
+Smells (warn on these):
+- A module that owns the control flow: mounts routes, base controllers to embed, lifecycle/bootstrap layer, DI container, custom router, ORM, plugin system.
+- A module that owns the app's domain or schema (e.g. a `users` table). "Don't rebuild Django."
+- One big module dragging heavy deps into users who need only one piece.
+- "Magic": reflection, registration side-effects, conventions invisible in the user's code.
+- Config knobs that drive runtime behavior inside the CLI instead of filling a template once.
+
+Principles:
+- **Codegen for structure, modules for shared logic.** Wiring is generated; security-sensitive or repeated logic is a module.
+- **Stdlib-first.** `net/http`, `log/slog` (modules take `*slog.Logger`), `http.CrossOriginProtection` for CSRF. Chosen libs: chi v5, gqlgen, pgx v5 + sqlc, scs (Redis store), cobra + viper.
+- **Templates own structure; the tool only fills blanks.**
 
 Reference for "what good generated code looks like": `/home/agreco/Develop/4sigma/endomax-cloud/backend` (work topic-by-topic, don't read the whole project).
 
@@ -73,7 +73,7 @@ Scans glob dirs (supports recursive `**` via `splitRecursivePattern`), derives a
 ### Runtime library packages
 - `http/helper.go` — `DecodeJSONBody` (strict JSON: rejects unknown fields, enforces 200MB cap, returns `*MalformedRequest` with an HTTP status) and `JSONResponse` (uniform `Response` envelope: `status`/`code`/`message`/`data`).
 - `otel/otel.go` — `SetupOTelSDK` bootstraps OTLP/gRPC traces+metrics+logs; requires `OTEL_EXPORTER_OTLP_ENDPOINT`; returns a `shutdown` func that must be called.
-- `crypto/phc/` — Argon2 password hashing in PHC string format. `crypto/block_cipher/` — symmetric block cipher helpers.
+- `crypto/block_cipher/` — symmetric block cipher helpers. (Password hashing moved to `github.com/rum-go-framework/password`, sessions to `github.com/rum-go-framework/session`.)
 
 ## Module path gotcha
 
