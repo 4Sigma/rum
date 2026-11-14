@@ -1,0 +1,111 @@
+# Macros for the rum-go-framework workspace: one git repo per module.
+# A module path may be a submodule ("mail/sendgrid"): it lives in repo "mail"
+# and Go expects its tags as "sendgrid/vX.Y.Z".
+
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+default: status
+
+# Branch, unpushed commits, dirty files and latest tag for every repo.
+status:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    printf '%-10s %-6s %-7s %-6s %s\n' REPO BRANCH AHEAD DIRTY LATEST-TAG
+    for d in */.git; do
+        r=${d%/.git}
+        ahead=$(git -C "$r" rev-list --count '@{u}..HEAD' 2>/dev/null || echo 'no-upstream')
+        dirty=$(git -C "$r" status --porcelain | wc -l)
+        tag=$(git -C "$r" tag --sort=-v:refname | head -1)
+        printf '%-10s %-6s %-7s %-6s %s\n' "$r" "$(git -C "$r" branch --show-current)" "$ahead" "$dirty" "${tag:--}"
+    done
+
+# Push every module repo with unpushed commits (sets upstream on first push).
+push:
+    @just _push */
+
+# Like push, plus the rum CLI repo.
+push_all:
+    @just _push */ ../rum/
+
+_push +dirs:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for r in {{dirs}}; do
+        r=${r%/}
+        [ -d "$r/.git" ] || continue
+        if ! git -C "$r" rev-parse -q --verify '@{u}' >/dev/null 2>&1; then
+            echo "== $r (first push)"
+            git -C "$r" push -u origin "$(git -C "$r" branch --show-current)"
+            continue
+        fi
+        [ "$(git -C "$r" rev-list --count '@{u}..HEAD')" -gt 0 ] || continue
+        echo "== $r"
+        git -C "$r" push
+    done
+
+# Tag a module and push the tag: `just tag httpx v0.2.0`, `just tag mail/sendgrid v0.1.0`.
+tag module version:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [[ "{{version}}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "bad semver: {{version}}" >&2; exit 1; }
+    m={{module}}; repo=${m%%/*}; sub=${m#"$repo"}; tag="${sub#/}${sub:+/}{{version}}"
+    [ -f "{{module}}/go.mod" ] || { echo "no go.mod in {{module}}" >&2; exit 1; }
+    [ -z "$(git -C "$repo" status --porcelain)" ] || { echo "$repo has uncommitted changes" >&2; exit 1; }
+    git -C "$repo" rev-parse -q --verify '@{u}' >/dev/null 2>&1 || { echo "$repo has no upstream: run 'just push' first" >&2; exit 1; }
+    [ "$(git -C "$repo" rev-list --count '@{u}..HEAD')" -eq 0 ] || { echo "$repo has unpushed commits: run 'just push' first" >&2; exit 1; }
+    git -C "$repo" tag "$tag"
+    git -C "$repo" push origin "$tag"
+    echo "tagged $repo $tag"
+
+# Pins of rum-go-framework modules (module go.mod files + rum's template) older than the latest tag.
+outdated:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    latest() {
+        local repo=${1%%/*} sub=${1#"${1%%/*}"}
+        local prefix="${sub#/}${sub:+/}"
+        git -C "$repo" tag --list "${prefix}v*" --sort=-v:refname | head -1 | sed "s|^${prefix}||"
+    }
+    for f in $(find . -name go.mod -not -path '*/.git/*' | sort) ../rum/templates/project/backend/go.mod.tmpl; do
+        { grep -oE 'github.com/rum-go-framework/[a-z0-9/]+ v[^[:space:]]+' "$f" || true; } | while read -r mod ver; do
+            m=${mod#github.com/rum-go-framework/}
+            [ "$ver" != v0.0.0 ] || continue
+            l=$(latest "$m")
+            if [ -n "$l" ] && [ "$l" != "$ver" ]; then
+                printf '%-48s %-14s %s -> %s\n' "$f" "$m" "$ver" "$l"
+            fi
+        done
+    done
+
+# Point every dependent of a module at module@version, build+test, commit locally: `just bump authn v0.1.1`.
+bump module version:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mod=github.com/rum-go-framework/{{module}}
+    # Straight from GitHub: the proxy and sumdb lag behind a tag pushed seconds ago.
+    export GOWORK=off GOPROXY=direct GONOSUMDB=github.com/rum-go-framework GOFLAGS=-mod=mod
+    msg="deps: bump {{module}} to {{version}}"
+    changed=()
+    for f in $(grep -rlE --include=go.mod "[[:space:]]${mod} v" . | sort); do
+        d=$(dirname "$f")
+        grep -qE "[[:space:]]${mod} v0\.0\.0" "$f" && continue  # local replace (examples)
+        echo "== $d"
+        (cd "$d" && go get "$mod@{{version}}" && go mod tidy && go build ./... && go test ./...)
+        git -C "$d" diff --quiet -- go.mod go.sum && continue
+        git -C "$d" commit -q -m "$msg" -- go.mod go.sum
+        changed+=("${d#./}")
+    done
+    tmpl=templates/project/backend/go.mod.tmpl
+    if grep -qE "[[:space:]]${mod} v" "../rum/$tmpl"; then
+        sed -i -E "s|([[:space:]]${mod}) v[^[:space:]]+|\1 {{version}}|" "../rum/$tmpl"
+        if ! git -C ../rum diff --quiet -- "$tmpl"; then
+            (cd ../rum && go test ./internal/generator/)
+            git -C ../rum commit -q -m "$msg" -- "$tmpl"
+            changed+=("rum template")
+        fi
+    fi
+    echo "bumped in: ${changed[*]:-nothing}"
+    echo "push with 'just push_all'. Dependents need their own release only if you want the new minimum version enforced for their users."
+
+# Tag module@version and bump all its dependents: `just release authn v0.1.1`.
+release module version: (tag module version) (bump module version)

@@ -1,0 +1,20 @@
+go 1.25.4
+
+use (
+	./apikey
+	./authn
+	./authz
+	./blockcipher
+	./db
+	./httpx
+	./mail
+	./mail/sendgrid
+	./otel
+	./password
+	./pdf
+	./pubsub
+	./pubsub/redis
+	./session
+	./storage
+	./storage/s3
+)

@@ -170,53 +170,30 @@ func runInit(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("%s already exists", cfgFile)
 	}
 
-	sample := `# Rum configuration file
-# Documentation: https://github.com/4Sigma/rum
-
-# Template generation configuration
-templates:
-  # Root directory where templates_gen.go will be generated
-  root: "."
-  # Package name for generated code
-  package: "main"
-  # Template directories (glob patterns, supports **)
-  dirs:
-    - "templates/**/*.tmpl"
-
-# Project scaffolding configuration
-# Uncomment to enable project generation
-# scaffold:
-#   backend:
-#     GoVersion: "1.22"
-#     AlpineVersion: "3.22"
-#   enabled: true
-#   output_dir: "../myapp"
-#   # Optional parts of the generated project
-#   features:
-#     graphql: true
-#     subscriptions: true   # needs graphql and session
-#     auth: [session, apikey]
-#   variables:
-#     Module: "github.com/user/myapp"
-#     AppName: "myapp"
-#     AppDescription: "My awesome application"
-#     AppLongDescription: "A comprehensive application built with Go"
-#     DBUser: "postgres"
-#     DBPassword: "password"
-#     DBName: "mydb"
-#     JWTSecret: "change-me-in-production"
-#     License: "MIT"
-
-# Future components (not yet implemented):
-# services:
-#   output_dir: "internal/services"
-# repositories:
-#   output_dir: "internal/repositories"
-#   sqlc_config: "sqlc.yaml"
-# graphql:
-#   schema: "schema.graphql"
-# openapi:
-#   spec: "openapi.yaml"
+	sample := `# Rum configuration file — https://github.com/4Sigma/rum
+# Run 'rum scaffold' to generate the project. The project gets its own rum.yaml:
+# edit that one and re-run 'rum scaffold' inside the project to add features.
+scaffold:
+  enabled: true
+  output_dir: "../myapp"   # relative to this file
+  backend:
+    GoVersion: "1.25"
+    AlpineVersion: "3.22"
+  docker_compose:
+    PostgreSQLVersion: "17"
+  features:
+    graphql: true
+    subscriptions: true     # needs graphql and session
+    auth: [session, apikey]
+  variables:
+    Module: "github.com/user/myapp"
+    AppName: "myapp"
+    AppDescription: "My awesome application"
+    AppLongDescription: ""
+    License: "MIT"
+    DBUser: "myapp"
+    DBPassword: "change-me"   # only seeds backend/.env on the first scaffold
+    DBName: "myapp"
 `
 
 	if err := os.WriteFile(cfgFile, []byte(sample), 0644); err != nil {

@@ -51,6 +51,8 @@ go run ./cmd/rum scaffold              # also: re-run inside a generated project
 go run ./cmd/rum scaffold -c path/to/rum.yaml
 ```
 
+Module workspace + release tooling (`just release/bump/outdated/push_all`): `workspace/README.md`; `~/Develop/rum-go-framework/justfile` is a symlink to `workspace/justfile`.
+
 There is no lint step in CI beyond `go build`/`go test` (plus CodeQL + dependency-review workflows).
 
 `rum gen enum <file.go>` (usable as `//go:generate rum gen enum $GOFILE`) turns `// ENUM(A, B)` string types into a zero-dependency `<file>_enum.go`, a drop-in for the go-enum subset endomax uses (`internal/generator/enum.go`). The template-manager generator (`internal/generator/templates.go`, `TemplatesGenerator`) exists and is tested but is **not yet wired to a CLI command**.
