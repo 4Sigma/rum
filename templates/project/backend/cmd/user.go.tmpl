@@ -1,0 +1,139 @@
+{{- if .Features.Auth -}}
+package cmd
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/rum-go-framework/db"
+{{- if .Features.APIKey}}
+	"github.com/rum-go-framework/apikey"
+{{- end}}
+	"github.com/rum-go-framework/password"
+	"github.com/spf13/cobra"
+	"golang.org/x/term"
+
+	"{{.Module}}/internal/repository/postgresql"
+)
+
+var userCmd = &cobra.Command{
+	Use:   "user",
+	Short: "Manage users",
+}
+
+var userEmail string
+
+var userCreateCmd = &cobra.Command{
+	Use:   "create",
+	Short: "Create a user, e.g. the first admin; the password is read from the terminal",
+	RunE: func(cmd *cobra.Command, _ []string) error {
+		pw, err := readNewPassword()
+		if err != nil {
+			return err
+		}
+		if pw == "" {
+			return errors.New("password must not be empty")
+		}
+		hash, err := password.Hash(pw)
+		if err != nil {
+			return fmt.Errorf("hashing password: %w", err)
+		}
+
+		pool, err := db.Open(cmd.Context(), cfg.DB.DSN(), db.WithLogger(logger), db.WithMaxConns(2))
+		if err != nil {
+			return fmt.Errorf("opening database: %w", err)
+		}
+		defer pool.Close()
+
+		id, err := postgresql.NewStore(pool).CreateUser(cmd.Context(), userEmail, hash)
+		if errors.Is(err, db.ErrConflict) {
+			return fmt.Errorf("a user with email %s already exists", userEmail)
+		}
+		if err != nil {
+			return fmt.Errorf("creating user: %w", err)
+		}
+		fmt.Println("created user", id)
+		return nil
+	},
+}
+{{- if .Features.APIKey}}
+
+var apiKeyName string
+
+var userAPIKeyCmd = &cobra.Command{
+	Use:   "apikey",
+	Short: "Issue an API key for a user; the token is shown once",
+	RunE: func(cmd *cobra.Command, _ []string) error {
+		pool, err := db.Open(cmd.Context(), cfg.DB.DSN(), db.WithLogger(logger), db.WithMaxConns(2))
+		if err != nil {
+			return fmt.Errorf("opening database: %w", err)
+		}
+		defer pool.Close()
+
+		store := postgresql.NewStore(pool)
+		userID, err := store.UserIDByEmail(cmd.Context(), userEmail)
+		if err != nil {
+			return err
+		}
+		token, hash, err := apikey.Generate(cfg.APIKey.Prefix)
+		if err != nil {
+			return fmt.Errorf("generating api key: %w", err)
+		}
+		if err := store.CreateAPIKey(cmd.Context(), hash, userID, apiKeyName); err != nil {
+			return fmt.Errorf("storing api key: %w", err)
+		}
+		fmt.Println(token)
+		return nil
+	},
+}
+{{- end}}
+
+func init() {
+	userCmd.PersistentFlags().StringVar(&userEmail, "email", "", "user email")
+	_ = userCmd.MarkPersistentFlagRequired("email")
+	userCmd.AddCommand(userCreateCmd)
+{{- if .Features.APIKey}}
+
+	userAPIKeyCmd.Flags().StringVar(&apiKeyName, "name", "", "label for the key")
+	_ = userAPIKeyCmd.MarkFlagRequired("name")
+	userCmd.AddCommand(userAPIKeyCmd)
+{{- end}}
+	rootCmd.AddCommand(userCmd)
+}
+
+// readNewPassword prompts twice on a terminal. Without one (scripts, CI) it
+// reads a single line from stdin, so the password never lands in argv or in
+// the shell history.
+func readNewPassword() (string, error) {
+	fd := int(os.Stdin.Fd())
+	if !term.IsTerminal(fd) {
+		line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err != nil && line == "" {
+			return "", fmt.Errorf("reading password from stdin: %w", err)
+		}
+		return strings.TrimRight(line, "\r\n"), nil
+	}
+
+	prompt := func(label string) (string, error) {
+		fmt.Fprint(os.Stderr, label)
+		b, err := term.ReadPassword(fd)
+		fmt.Fprintln(os.Stderr)
+		return string(b), err
+	}
+	first, err := prompt("Password: ")
+	if err != nil {
+		return "", err
+	}
+	second, err := prompt("Repeat password: ")
+	if err != nil {
+		return "", err
+	}
+	if first != second {
+		return "", errors.New("passwords do not match")
+	}
+	return first, nil
+}
+{{- end}}

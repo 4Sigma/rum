@@ -1,0 +1,25 @@
+{{- if .Features.GraphQL -}}
+//go:generate go tool gqlgen generate
+
+package graph
+
+import (
+	"log/slog"
+{{- if .Features.Auth}}
+
+	"{{.Module}}/internal/authzpolicy"
+{{- end}}
+)
+
+// Resolver holds the dependencies of every resolver.
+type Resolver struct {
+	logger *slog.Logger
+{{- if .Features.Auth}}
+	authz  *authzpolicy.Engine
+{{- end}}
+}
+
+func NewResolver(logger *slog.Logger{{if .Features.Auth}}, authz *authzpolicy.Engine{{end}}) *Resolver {
+	return &Resolver{logger: logger{{if .Features.Auth}}, authz: authz{{end}}}
+}
+{{- end}}

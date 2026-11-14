@@ -16,6 +16,11 @@ scaffold:
   one_time_files:
     - "backend/sqlc.yaml"
     - "backend/.env"
+  # Optional parts of the generated project. Remove the block for a bare backend.
+  features:
+    graphql: true
+    subscriptions: true   # needs graphql and session
+    auth: [session, apikey]
   variables:
     Module: "github.com/4sigma/example-app"
     AppName: "example-app"

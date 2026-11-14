@@ -1,0 +1,57 @@
+{{- if .Features.GraphQL -}}
+package graph
+
+// This file will be automatically regenerated based on the schema, any resolver
+// implementations will be copied through when generating and any unknown code
+// will be moved to the end.
+
+import (
+	"context"
+{{- if .Features.Subscriptions}}
+	"time"
+{{- end}}
+)
+
+// Ping is the resolver for the ping field.
+func (r *queryResolver) Ping(ctx context.Context) (string, error) {
+	return "pong", nil
+}
+{{- if .Features.Subscriptions}}
+
+// Pings is the resolver for the pings field.
+func (r *subscriptionResolver) Pings(ctx context.Context) (<-chan string, error) {
+	ch := make(chan string)
+	go func() {
+		defer close(ch)
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				select {
+				case ch <- "pong":
+				case <-ctx.Done():
+					return
+				}
+			}
+		}
+	}()
+	return ch, nil
+}
+{{- end}}
+
+// Query returns QueryResolver implementation.
+func (r *Resolver) Query() QueryResolver { return &queryResolver{r} }
+{{- if .Features.Subscriptions}}
+
+// Subscription returns SubscriptionResolver implementation.
+func (r *Resolver) Subscription() SubscriptionResolver { return &subscriptionResolver{r} }
+{{- end}}
+
+type queryResolver struct{ *Resolver }
+{{- if .Features.Subscriptions}}
+type subscriptionResolver struct{ *Resolver }
+{{- end}}
+{{- end}}

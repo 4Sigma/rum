@@ -1,0 +1,80 @@
+{{- if .Features.Auth -}}
+// Package auth decides who is calling and what the rest of the app gets to
+// know about them.
+package auth
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+
+	"github.com/rum-go-framework/authn"
+{{- if .Features.Session}}
+	"github.com/alexedwards/scs/v2"
+{{- end}}
+{{- if .Features.APIKey}}
+	"github.com/rum-go-framework/apikey"
+{{- end}}
+{{- if .Features.Session}}
+	"github.com/rum-go-framework/session"
+{{- end}}
+)
+
+// AuthContext is what handlers and resolvers receive for an authenticated
+// request. Extend it with whatever your policies need (roles, tenant, ...).
+type AuthContext struct {
+	UserID string `json:"user_id"`
+	Method string `json:"method"`
+}
+
+// From returns the AuthContext stored by Middleware.
+func From(ctx context.Context) (AuthContext, bool) {
+	return authn.From[AuthContext](ctx)
+}
+
+// Options holds what the enabled authenticators need.
+type Options struct {
+{{- if .Features.Session}}
+	Sessions *scs.SessionManager
+{{- end}}
+{{- if .Features.APIKey}}
+	APIKeys      apikey.Store
+	APIKeyPrefix string
+{{- end}}
+}
+
+// Middleware rejects requests that no enabled method authenticates. A request
+// with invalid credentials is rejected even if another method would accept it:
+// see authn.AnyOf.
+func Middleware(o Options) func(http.Handler) http.Handler {
+	a := authn.AnyOf(
+{{- if .Features.Session}}
+		session.NewAuthenticator(o.Sessions),
+{{- end}}
+{{- if .Features.APIKey}}
+		apikey.NewAuthenticator(o.APIKeyPrefix, o.APIKeys),
+{{- end}}
+	)
+	return authn.Middleware(a, buildAuthContext, true)
+}
+
+// buildAuthContext turns the authenticated Subject into the application's
+// AuthContext. Wrap authn.ErrUnauthenticated to refuse an account that is
+// valid but not allowed in (suspended, deleted, ...): the client gets a 401.
+func buildAuthContext(_ context.Context, s authn.Subject) (AuthContext, error) {
+	switch s.Method {
+{{- if .Features.Session}}
+	case session.Method:
+		// TODO: load the user by s.ID and check they may still sign in.
+		return AuthContext{UserID: s.ID, Method: s.Method}, nil
+{{- end}}
+{{- if .Features.APIKey}}
+	case apikey.Method:
+		// TODO: load the key owner by s.ID and apply the limits of an API key.
+		return AuthContext{UserID: s.ID, Method: s.Method}, nil
+{{- end}}
+	default:
+		return AuthContext{}, fmt.Errorf("auth: unsupported method %q", s.Method)
+	}
+}
+{{- end}}

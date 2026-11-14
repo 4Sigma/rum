@@ -1,0 +1,43 @@
+{{- if .Features.Auth -}}
+// Package authzpolicy registers the authorization policies of the app.
+package authzpolicy
+
+import (
+	"context"
+	"log/slog"
+
+	"github.com/rum-go-framework/authz"
+
+	"{{.Module}}/internal/auth"
+)
+
+type (
+	Resource string
+	Action   string
+)
+
+const (
+	ResourceNote Resource = "note"
+
+	ActionRead Action = "read"
+)
+
+type Engine = authz.Engine[Resource, Action, auth.AuthContext]
+
+// NewEngine returns the engine with every policy registered. Resources
+// without a policy are denied.
+func NewEngine(logger *slog.Logger) *Engine {
+	e := authz.NewEngine[Resource, Action, auth.AuthContext](
+		authz.WithLogger(logger),
+		authz.WithDenyUnknownResources(),
+	)
+	e.RegisterFunc(ResourceNote, notePolicy)
+	return e
+}
+
+// notePolicy is an example: replace it with the rules of your domain, and see
+// authz.Wrap to authorize against loaded objects.
+func notePolicy(_ context.Context, req authz.Request[Action, auth.AuthContext]) (bool, error) {
+	return req.Action == ActionRead && req.Subject.UserID != "", nil
+}
+{{- end}}

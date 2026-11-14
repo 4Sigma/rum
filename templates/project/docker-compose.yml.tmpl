@@ -8,18 +8,17 @@ services:
     networks:
       - {{ .AppName }}
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: postgres
+      POSTGRES_USER: {{ .DBUser }}
+      POSTGRES_PASSWORD: {{ .DBPassword }}
+      POSTGRES_DB: {{ .DBName }}
     # command: postgres -c 'log_statement=all' -c 'log_min_messages=INFO'
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -U {{ .DBUser }} -d {{ .DBName }}"]
       interval: 10s
       timeout: 5s
       retries: 5
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      - ./backend/internal/repository/postgresql/migration/:/docker-entrypoint-initdb.d/
     ports:
       - 5432:5432
 
@@ -29,13 +28,25 @@ services:
     depends_on:
       db:
         condition: service_healthy
+{{- if .Features.Session}}
+      redis:
+        condition: service_started
+{{- end}}
     build:
       dockerfile: Dockerfile.dev
       context: ./backend/
     pull_policy: always
     env_file:
       - ./backend/.env
+    # Containers reach each other by service name, not localhost.
     environment:
+      - {{ .EnvPrefix }}_DB_HOST=db
+      # Traefik is the one proxy in front of the backend; see HTTPConfig.TrustedProxies.
+      - {{ .EnvPrefix }}_HTTP_TRUSTED_PROXIES=1
+{{- if .Features.Session}}
+      - {{ .EnvPrefix }}_REDIS_ADDRESS=redis:6379
+{{- end}}
+      - {{ .EnvPrefix }}_MAIL_HOST=mailpit
       - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       - OTEL_EXPORTER_OTLP_HEADERS=${OTEL_EXPORTER_OTLP_HEADERS:-}
     ports:
@@ -76,7 +87,7 @@ services:
   #     - "traefik.http.routers.frontend.entrypoints=web"
   #     - "traefik.http.services.frontend.loadbalancer.server.port=3000"
 
-  # REDIS CACHE
+{{if .Features.Session}}  # REDIS (session store)
   redis:
     image: "redis:alpine"
     container_name: "{{ .AppName }}-redis"
@@ -87,7 +98,7 @@ services:
     ports:
       - 6379:6379
 
-  # MAILPIT (Email testing)
+{{end}}  # MAILPIT (Email testing)
   mailpit:
     image: axllent/mailpit
     container_name: "{{ .AppName }}-mailpit"
@@ -120,8 +131,10 @@ services:
 volumes:
   postgres-data:
     driver: local
+{{- if .Features.Session}}
   redis-data:
     driver: local
+{{- end}}
   golang-build-cache:
     driver: local
   media-storage:

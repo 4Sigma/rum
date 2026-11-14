@@ -1,0 +1,310 @@
+// Package config loads the application configuration from an optional file
+// and from environment variables, in that order of increasing precedence.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"net/url"
+{{- if .Features.APIKey}}
+	"regexp"
+{{- end}}
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/spf13/viper"
+)
+
+type Config struct {
+	Log  LogConfig  `mapstructure:"log"`
+	HTTP HTTPConfig `mapstructure:"http"`
+	DB   DBConfig   `mapstructure:"db"`
+{{- if .Features.Session}}
+	Redis RedisConfig `mapstructure:"redis"`
+{{- end}}
+{{- if .Features.APIKey}}
+	APIKey APIKeyConfig `mapstructure:"apikey"`
+{{- end}}
+	Mail MailConfig `mapstructure:"mail"`
+}
+
+type LogConfig struct {
+	Level  string `mapstructure:"level"`
+	Format string `mapstructure:"format"`
+}
+
+type HTTPConfig struct {
+	Address           string        `mapstructure:"address"`
+	ReadHeaderTimeout time.Duration `mapstructure:"read_header_timeout"`
+	ReadTimeout       time.Duration `mapstructure:"read_timeout"`
+	WriteTimeout      time.Duration `mapstructure:"write_timeout"`
+	IdleTimeout       time.Duration `mapstructure:"idle_timeout"`
+	ShutdownTimeout   time.Duration `mapstructure:"shutdown_timeout"`
+	// AllowedOrigins are the browser origins (scheme://host[:port]) trusted by
+	// CORS, by CSRF protection{{if .Features.Subscriptions}} and by the WebSocket handshake{{end}}.
+	AllowedOrigins []string `mapstructure:"allowed_origins"`
+	// HSTSMaxAge enables Strict-Transport-Security when positive. Leave it
+	// zero in development: browsers would pin plain-HTTP localhost to HTTPS.
+	HSTSMaxAge time.Duration `mapstructure:"hsts_max_age"`
+	// TrustedProxies is how many reverse proxies sit in front of the server
+	// and append to X-Forwarded-For. Keep it 0 when clients connect directly:
+	// the header is client-controlled and would let anyone dodge rate limits.
+	TrustedProxies int `mapstructure:"trusted_proxies"`
+}
+
+type DBConfig struct {
+	Host     string `mapstructure:"host"`
+	Port     int    `mapstructure:"port"`
+	User     string `mapstructure:"user"`
+	Password string `mapstructure:"password"`
+	Name     string `mapstructure:"name"`
+	SSLMode  string `mapstructure:"sslmode"`
+	MaxConns int32  `mapstructure:"max_conns"`
+}
+{{- if .Features.Session}}
+
+type RedisConfig struct {
+	Address  string `mapstructure:"address"`
+	Password string `mapstructure:"password"`
+	DB       int    `mapstructure:"db"`
+}
+{{- end}}
+{{- if .Features.APIKey}}
+
+type APIKeyConfig struct {
+	// Prefix starts every issued token, which lets secret scanners recognise a
+	// leaked one. Changing it invalidates all existing keys.
+	Prefix string `mapstructure:"prefix"`
+}
+{{- end}}
+
+type MailConfig struct {
+	// Mode is "smtp", or "log" to print messages instead of sending them
+	// (development only: messages usually carry login links or codes).
+	Mode     string `mapstructure:"mode"`
+	Host     string `mapstructure:"host"`
+	Port     int    `mapstructure:"port"`
+	Username string `mapstructure:"username"`
+	Password string `mapstructure:"password"`
+	// TLS is "starttls", "implicit" or "none".
+	TLS  string `mapstructure:"tls"`
+	From string `mapstructure:"from"`
+}
+
+// Load reads the config file at path, or ./config.yaml when path is empty and
+// the file exists, then overlays environment variables named
+// <envPrefix>_<SECTION>_<KEY>, e.g. {{.EnvPrefix}}_DB_HOST.
+func Load(path, envPrefix string) (*Config, error) {
+	v := viper.New()
+	setDefaults(v)
+	v.SetEnvPrefix(envPrefix)
+	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+	v.AutomaticEnv()
+
+	if path != "" {
+		v.SetConfigFile(path)
+	} else {
+		v.SetConfigName("config")
+		v.AddConfigPath(".")
+	}
+	if err := v.ReadInConfig(); err != nil {
+		var notFound viper.ConfigFileNotFoundError
+		if path != "" || !errors.As(err, &notFound) {
+			return nil, fmt.Errorf("reading config: %w", err)
+		}
+	}
+
+	var cfg Config
+	if err := v.Unmarshal(&cfg); err != nil {
+		return nil, fmt.Errorf("decoding config: %w", err)
+	}
+	if err := cfg.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid config: %w", err)
+	}
+	return &cfg, nil
+}
+
+// setDefaults declares every key: viper only maps environment variables onto
+// keys it already knows when unmarshalling.
+func setDefaults(v *viper.Viper) {
+	v.SetDefault("log.level", "info")
+	v.SetDefault("log.format", "json")
+
+	v.SetDefault("http.address", ":8080")
+	v.SetDefault("http.read_header_timeout", 5*time.Second)
+	v.SetDefault("http.read_timeout", 30*time.Second)
+	v.SetDefault("http.write_timeout", 30*time.Second)
+	v.SetDefault("http.idle_timeout", 2*time.Minute)
+	v.SetDefault("http.shutdown_timeout", 30*time.Second)
+	v.SetDefault("http.allowed_origins", []string{})
+	v.SetDefault("http.hsts_max_age", 0)
+	v.SetDefault("http.trusted_proxies", 0)
+
+	v.SetDefault("db.host", "localhost")
+	v.SetDefault("db.port", 5432)
+	v.SetDefault("db.user", "")
+	v.SetDefault("db.password", "")
+	v.SetDefault("db.name", "")
+	v.SetDefault("db.sslmode", "require")
+	v.SetDefault("db.max_conns", 0)
+{{- if .Features.Session}}
+
+	v.SetDefault("redis.address", "localhost:6379")
+	v.SetDefault("redis.password", "")
+	v.SetDefault("redis.db", 0)
+{{- end}}
+{{- if .Features.APIKey}}
+
+	v.SetDefault("apikey.prefix", "{{.APIKeyPrefix}}")
+{{- end}}
+
+	v.SetDefault("mail.mode", "smtp")
+	v.SetDefault("mail.host", "")
+	v.SetDefault("mail.port", 587)
+	v.SetDefault("mail.username", "")
+	v.SetDefault("mail.password", "")
+	v.SetDefault("mail.tls", "starttls")
+	v.SetDefault("mail.from", "")
+}
+
+func (c *Config) Validate() error {
+	return errors.Join(
+		c.Log.Validate(),
+		c.HTTP.Validate(),
+		c.DB.Validate(),
+{{- if .Features.Session}}
+		c.Redis.Validate(),
+{{- end}}
+{{- if .Features.APIKey}}
+		c.APIKey.Validate(),
+{{- end}}
+		c.Mail.Validate(),
+	)
+}
+
+func (c LogConfig) Validate() error {
+	var errs []error
+	if !slices.Contains([]string{"debug", "info", "warn", "error"}, c.Level) {
+		errs = append(errs, fmt.Errorf("log.level: unknown level %q", c.Level))
+	}
+	if !slices.Contains([]string{"json", "text"}, c.Format) {
+		errs = append(errs, fmt.Errorf("log.format: unknown format %q", c.Format))
+	}
+	return errors.Join(errs...)
+}
+
+func (c HTTPConfig) Validate() error {
+	var errs []error
+	if c.Address == "" {
+		errs = append(errs, errors.New("http.address: required"))
+	}
+	for name, d := range map[string]time.Duration{
+		"read_header_timeout": c.ReadHeaderTimeout,
+		"read_timeout":        c.ReadTimeout,
+		"write_timeout":       c.WriteTimeout,
+		"idle_timeout":        c.IdleTimeout,
+		"shutdown_timeout":    c.ShutdownTimeout,
+	} {
+		if d <= 0 {
+			errs = append(errs, fmt.Errorf("http.%s: must be positive", name))
+		}
+	}
+	if c.HSTSMaxAge < 0 {
+		errs = append(errs, errors.New("http.hsts_max_age: must not be negative"))
+	}
+	if c.TrustedProxies < 0 {
+		errs = append(errs, errors.New("http.trusted_proxies: must not be negative"))
+	}
+	for _, o := range c.AllowedOrigins {
+		// Credentialed CORS cannot use "*", and CSRF protection compares origins verbatim.
+		if u, err := url.Parse(o); err != nil || u.Scheme == "" || u.Host == "" || u.Path != "" {
+			errs = append(errs, fmt.Errorf("http.allowed_origins: %q is not a scheme://host[:port] origin", o))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (c DBConfig) Validate() error {
+	var errs []error
+	for name, v := range map[string]string{"host": c.Host, "user": c.User, "password": c.Password, "name": c.Name} {
+		if v == "" {
+			errs = append(errs, fmt.Errorf("db.%s: required", name))
+		}
+	}
+	if c.Port < 1 || c.Port > 65535 {
+		errs = append(errs, fmt.Errorf("db.port: %d out of range", c.Port))
+	}
+	if !slices.Contains([]string{"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}, c.SSLMode) {
+		errs = append(errs, fmt.Errorf("db.sslmode: unknown mode %q", c.SSLMode))
+	}
+	if c.MaxConns < 0 {
+		errs = append(errs, errors.New("db.max_conns: must not be negative"))
+	}
+	return errors.Join(errs...)
+}
+
+// DSN returns the connection URL, escaping credentials.
+func (c DBConfig) DSN() string {
+	u := url.URL{
+		Scheme:   "postgres",
+		User:     url.UserPassword(c.User, c.Password),
+		Host:     net.JoinHostPort(c.Host, strconv.Itoa(c.Port)),
+		Path:     c.Name,
+		RawQuery: url.Values{"sslmode": {c.SSLMode}}.Encode(),
+	}
+	return u.String()
+}
+{{- if .Features.Session}}
+
+func (c RedisConfig) Validate() error {
+	var errs []error
+	if c.Address == "" {
+		errs = append(errs, errors.New("redis.address: required"))
+	}
+	if c.DB < 0 {
+		errs = append(errs, errors.New("redis.db: must not be negative"))
+	}
+	return errors.Join(errs...)
+}
+{{- end}}
+{{- if .Features.APIKey}}
+
+// apiKeyPrefixPattern mirrors the rule enforced by apikey.NewAuthenticator,
+// which panics on a bad prefix: better to fail with a message at startup.
+var apiKeyPrefixPattern = regexp.MustCompile(`^[a-z][a-z0-9]{0,15}$`)
+
+func (c APIKeyConfig) Validate() error {
+	if !apiKeyPrefixPattern.MatchString(c.Prefix) {
+		return fmt.Errorf("apikey.prefix: %q must match %s", c.Prefix, apiKeyPrefixPattern)
+	}
+	return nil
+}
+{{- end}}
+
+func (c MailConfig) Validate() error {
+	switch c.Mode {
+	case "log":
+		return nil
+	case "smtp":
+	default:
+		return fmt.Errorf("mail.mode: unknown mode %q", c.Mode)
+	}
+
+	var errs []error
+	if c.Host == "" {
+		errs = append(errs, errors.New("mail.host: required when mail.mode is smtp"))
+	}
+	if c.From == "" {
+		errs = append(errs, errors.New("mail.from: required when mail.mode is smtp"))
+	}
+	if c.Port < 1 || c.Port > 65535 {
+		errs = append(errs, fmt.Errorf("mail.port: %d out of range", c.Port))
+	}
+	if !slices.Contains([]string{"starttls", "implicit", "none"}, c.TLS) {
+		errs = append(errs, fmt.Errorf("mail.tls: unknown mode %q", c.TLS))
+	}
+	return errors.Join(errs...)
+}

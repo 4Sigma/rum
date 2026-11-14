@@ -4,140 +4,114 @@
 
 ## Features
 
-- RESTful API with clean architecture
-- PostgreSQL database integration
-- Configuration management
-- Structured logging
-- Graceful shutdown
-- Health checks
-- CORS support
-- Hot reload in development
+- Go backend with chi, pgx and sqlc on PostgreSQL, migrations with goose
+- Health probes (`/livez`, `/healthz`), structured logging, graceful shutdown
+- CORS and CSRF protection (`http.CrossOriginProtection`), security headers
+{{- if .Features.Session}}
+- Cookie sessions stored in Redis (`POST /api/auth/login`, `POST /api/auth/logout`)
+{{- end}}
+{{- if .Features.APIKey}}
+- API keys sent as `Authorization: Bearer <token>`
+{{- end}}
+{{- if .Features.Auth}}
+- Authorization policies in `internal/authzpolicy`
+{{- end}}
+{{- if .Features.GraphQL}}
+- GraphQL with gqlgen at `/api/graphql`, playground at `/api/playground`
+{{- end}}
+{{- if .Features.Subscriptions}}
+- GraphQL subscriptions over WebSocket, authenticated with the session cookie
+{{- end}}
 
 ## Project Structure
 
 ```
 .
-├── backend/                # Go application
-│   ├── cmd/               # CLI commands
+├── backend/
+│   ├── cmd/                       # CLI: serve, migrate, test-email{{if .Features.Auth}}, user{{end}}
 │   ├── internal/
-│   │   ├── apps/web/      # HTTP server
-│   │   ├── config/        # Configuration management
-│   │   ├── domain/        # Domain models
-│   │   ├── http/          # Controllers & middleware
-│   │   ├── repository/    # Data access layer
-│   │   └── service/       # Business logic
-│   ├── main.go            # Application entry point
-│   ├── config.yaml        # Configuration file
-│   ├── go.mod             # Go modules
-│   ├── Dockerfile         # Production container
-│   └── Makefile           # Common tasks
-├── frontend/              # Frontend application (placeholder)
-├── infra/                 # Infrastructure as Code (placeholder)
-└── scripts/               # Utility scripts (placeholder)
+│   │   ├── apps/web/              # router, middleware, routes
+│   │   ├── config/                # configuration, one section per concern
+{{- if .Features.Auth}}
+│   │   ├── auth/                  # authenticators and AuthContext
+│   │   ├── authzpolicy/           # authorization policies
+{{- end}}
+│   │   └── repository/postgresql/ # migrations, sqlc queries{{if .Features.Auth}}, store adapters{{end}}
+{{- if .Features.GraphQL}}
+│   ├── graph/                     # GraphQL schema and resolvers
+{{- end}}
+│   └── main.go
+├── frontend/                      # placeholder
+├── infra/                         # placeholder
+└── scripts/                       # placeholder
 ```
+
+The generated code is yours: edit it freely. It depends only on the
+`github.com/rum-go-framework/*` modules it imports, not on the `rum` CLI.
 
 ## Getting Started
 
-### Prerequisites
+### First setup
 
-- Go 1.21+
-- PostgreSQL 14+
-- Redis (optional)
+Generated code (sqlc{{if .Features.GraphQL}}, gqlgen{{end}}) is not committed by the scaffold. Generate it, then tidy
+the modules:
+
+```bash
+cd backend
+go mod tidy -e      # first run only: fetches what the generators need
+go generate ./...
+go mod tidy
+```
+
+### Run
+
+```bash
+docker compose up -d db{{if .Features.Session}} redis{{end}} mailpit
+cd backend
+go run . migrate up
+{{- if .Features.Auth}}
+go run . user create --email you@example.com   # prompts for the password
+{{- end}}
+go run . serve
+```
+
+Or run everything, with hot reload, in containers: `docker compose up`, then
+`docker compose exec backend ...` for the commands above.
 
 ### Configuration
 
-Copy the example configuration and adjust as needed:
+Settings come from `backend/config.yaml` (optional) and from environment
+variables named `{{.EnvPrefix}}_<SECTION>_<KEY>`, for example `{{.EnvPrefix}}_DB_HOST`.
+Environment variables win. `backend/.env` holds the development defaults; the
+full list of keys is in `backend/internal/config/config.go`.
+
+Set `{{.EnvPrefix}}_HTTP_ALLOWED_ORIGINS` to the browser origins of your frontend: it
+feeds CORS, CSRF protection{{if .Features.Subscriptions}} and the WebSocket origin check{{end}}.
+
+### Commands
 
 ```bash
-cp config.yaml.example config.yaml
-```
-
-### Database Setup
-
-Run migrations:
-
-```bash
-cd backend
-psql -U {{.DBUser}} -d {{.DBName}} -f internal/repository/postgresql/migration/001_init_db.sql
-```
-
-### Running the Application
-
-Development mode with hot reload:
-
-```bash
-cd backend
-docker-compose up
-```
-
-Or run directly:
-
-```bash
-cd backend
-go run main.go serve
-```
-
-### Available Commands
-
-```bash
-cd backend
-
-# Start the server
-go run main.go serve
-
-# Display configuration
-go run main.go config
-
-# Show help
-go run main.go --help
-
-# Or use Make
-make help
-make run
-make test
+go run . serve                  # start the HTTP server
+go run . migrate up|down|status # database migrations
+go run . test-email --to a@b.c  # check the mail settings
+{{- if .Features.Auth}}
+go run . user create --email a@b.c
+{{- end}}
+{{- if .Features.APIKey}}
+go run . user apikey --email a@b.c --name ci   # prints the token once
+{{- end}}
 ```
 
 ## Development
 
-### Building
-
 ```bash
 cd backend
-make build
-# or
-go build -o app main.go
-```
-
-### Running Tests
-
-```bash
-cd backend
-make test
-# or
 go test ./...
+go generate ./...   # after changing SQL or {{if .Features.GraphQL}}the GraphQL schema{{else}}queries{{end}}
 ```
 
-### Docker
-
-Build production image:
-
-```bash
-cd backend
-make docker-build
-# or
-docker build -t {{.AppName}} .
-```
-
-Run container:
-
-```bash
-docker run -p 8080:8080 {{.AppName}}
-```
-
-## API Endpoints
-
-- `GET /health` - Health check
-- `GET /api/v1/...` - API endpoints
+Add a migration as `backend/internal/repository/postgresql/migration/NNNNN_name.sql`
+with `-- +goose Up` and `-- +goose Down` sections.
 
 ## License
 

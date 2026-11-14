@@ -1,0 +1,11 @@
+{{- if .Features.GraphQL -}}
+type Query {
+  ping: String!
+}
+{{- if .Features.Subscriptions}}
+
+type Subscription {
+  pings: String!
+}
+{{- end}}
+{{- end}}

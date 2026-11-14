@@ -1,0 +1,56 @@
+package cmd
+
+import (
+	"fmt"
+
+	"github.com/rum-go-framework/mail"
+	"github.com/spf13/cobra"
+
+	"{{.Module}}/internal/config"
+)
+
+var testEmailTo string
+
+var testEmailCmd = &cobra.Command{
+	Use:   "test-email",
+	Short: "Send a test email with the configured mail settings",
+	RunE: func(cmd *cobra.Command, _ []string) error {
+		err := newMailer(cfg.Mail).Send(cmd.Context(), mail.Message{
+			To:      []string{testEmailTo},
+			Subject: "{{.AppName}} test email",
+			Text:    "If you can read this, outgoing mail is configured correctly.",
+		})
+		if err != nil {
+			return fmt.Errorf("sending test email: %w", err)
+		}
+		fmt.Println("test email sent to", testEmailTo)
+		return nil
+	},
+}
+
+func init() {
+	testEmailCmd.Flags().StringVar(&testEmailTo, "to", "", "recipient address")
+	_ = testEmailCmd.MarkFlagRequired("to")
+	rootCmd.AddCommand(testEmailCmd)
+}
+
+// newMailer is the place to share with the rest of the app once it sends mail.
+func newMailer(c config.MailConfig) mail.Sender {
+	if c.Mode == "log" {
+		return mail.NewLog(logger)
+	}
+
+	tls := map[string]mail.TLSMode{
+		"starttls": mail.StartTLS,
+		"implicit": mail.ImplicitTLS,
+		"none":     mail.NoTLS,
+	}[c.TLS]
+	return mail.NewSMTP(mail.SMTPConfig{
+		Host:     c.Host,
+		Port:     c.Port,
+		Username: c.Username,
+		Password: c.Password,
+		TLS:      tls,
+		From:     c.From,
+	})
+}

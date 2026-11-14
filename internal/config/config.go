@@ -1,8 +1,11 @@
 package config
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
 	"os"
+	"slices"
 
 	"gopkg.in/yaml.v3"
 )
@@ -52,6 +55,65 @@ type ScaffoldConfig struct {
 	Force         bool                 `yaml:"force"`
 	Variables     map[string]string    `yaml:"variables"`
 	OneTimeFiles  []string             `yaml:"one_time_files,omitempty"` // Files to generate only once
+	Features      *FeaturesConfig      `yaml:"features,omitempty"`
+}
+
+// Auth methods accepted under features.auth.
+const (
+	AuthSession = "session"
+	AuthAPIKey  = "apikey"
+)
+
+// FeaturesConfig selects the optional parts of a scaffolded project.
+type FeaturesConfig struct {
+	GraphQL       bool     `yaml:"graphql"`
+	Subscriptions bool     `yaml:"subscriptions"`
+	Auth          []string `yaml:"auth"`
+}
+
+// UnmarshalYAML rejects unknown keys: a typo (or an unsupported feature such
+// as openapi) must fail loudly instead of silently generating less.
+func (f *FeaturesConfig) UnmarshalYAML(n *yaml.Node) error {
+	raw, err := yaml.Marshal(n)
+	if err != nil {
+		return err
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	dec.KnownFields(true)
+	type plain FeaturesConfig
+	return dec.Decode((*plain)(f))
+}
+
+// HasAuth reports whether method is enabled under features.auth.
+func (f *FeaturesConfig) HasAuth(method string) bool {
+	return f != nil && slices.Contains(f.Auth, method)
+}
+
+// Validate checks the scaffold configuration for inconsistent feature flags.
+func (c *ScaffoldConfig) Validate() error {
+	f := c.Features
+	if f == nil {
+		return nil
+	}
+
+	var errs []error
+	seen := make(map[string]bool, len(f.Auth))
+	for _, m := range f.Auth {
+		switch {
+		case m != AuthSession && m != AuthAPIKey:
+			errs = append(errs, fmt.Errorf("features.auth: unknown method %q (want %q or %q)", m, AuthSession, AuthAPIKey))
+		case seen[m]:
+			errs = append(errs, fmt.Errorf("features.auth: duplicate method %q", m))
+		}
+		seen[m] = true
+	}
+	if f.Subscriptions && !f.GraphQL {
+		errs = append(errs, errors.New("features.subscriptions requires features.graphql"))
+	}
+	if f.Subscriptions && !f.HasAuth(AuthSession) {
+		errs = append(errs, fmt.Errorf("features.subscriptions requires %q in features.auth: WebSocket connections authenticate with the session cookie", AuthSession))
+	}
+	return errors.Join(errs...)
 }
 
 // Load reads and parses the rum.yaml configuration file.

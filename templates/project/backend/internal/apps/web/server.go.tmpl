@@ -1,0 +1,167 @@
+// Package web wires the HTTP server: router, middleware and routes.
+package web
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/go-chi/cors"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/rum-go-framework/httpx"
+{{- if .Features.Session}}
+	"github.com/alexedwards/scs/goredisstore"
+	"github.com/alexedwards/scs/v2"
+	"github.com/redis/go-redis/v9"
+	"github.com/rum-go-framework/session"
+{{- end}}
+
+	"{{.Module}}/internal/config"
+{{- if .Features.Auth}}
+	"{{.Module}}/internal/auth"
+	"{{.Module}}/internal/authzpolicy"
+	"{{.Module}}/internal/repository/postgresql"
+{{- end}}
+)
+
+// Deps are the long-lived resources the handler is built on. The caller owns
+// and closes them.
+type Deps struct {
+	Config *config.Config
+	Logger *slog.Logger
+	DB     *pgxpool.Pool
+{{- if .Features.Session}}
+	Redis  *redis.Client
+{{- end}}
+}
+
+type Server struct {
+	cfg    *config.Config
+	logger *slog.Logger
+	pool   *pgxpool.Pool
+{{- if .Features.Auth}}
+	store *postgresql.Store
+	authz *authzpolicy.Engine
+{{- end}}
+{{- if .Features.Session}}
+	sessions *scs.SessionManager
+{{- end}}
+}
+
+func NewHandler(d Deps) (http.Handler, error) {
+	s := &Server{cfg: d.Config, logger: d.Logger, pool: d.DB}
+{{- if .Features.Auth}}
+	s.store = postgresql.NewStore(d.DB)
+	s.authz = authzpolicy.NewEngine(d.Logger)
+{{- end}}
+{{- if .Features.Session}}
+	s.sessions = session.NewSessionManager(goredisstore.New(d.Redis))
+{{- end}}
+	return s.router()
+}
+
+func (s *Server) router() (http.Handler, error) {
+	csrf := http.NewCrossOriginProtection()
+	for _, origin := range s.cfg.HTTP.AllowedOrigins {
+		if err := csrf.AddTrustedOrigin(origin); err != nil {
+			return nil, fmt.Errorf("trusting origin %q: %w", origin, err)
+		}
+	}
+
+	r := chi.NewRouter()
+	r.Use(middleware.RequestID)
+	r.Use(trustedProxyIP(s.cfg.HTTP.TrustedProxies))
+	r.Use(httpx.Health(
+		httpx.Probe{Path: httpx.LivenessPath},
+		httpx.Probe{Path: httpx.ReadinessPath, Check: s.pingDB},
+	))
+	r.Use(httpx.RequestLogger(s.logger))
+	r.Use(middleware.NoCache)
+	r.Use(middleware.Compress(5))
+	r.Use(middleware.Recoverer)
+	r.Use(cors.Handler(cors.Options{
+		AllowedOrigins:   s.cfg.HTTP.AllowedOrigins,
+		AllowedMethods:   []string{http.MethodGet, http.MethodPost, http.MethodOptions},
+		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type"},
+		AllowCredentials: true,
+		MaxAge:           300,
+	}))
+	// No Content-Security-Policy by default: the GraphQL playground needs
+	// scripts from a CDN. Set one in SecurityHeadersConfig once you know yours.
+	r.Use(httpx.SecurityHeaders(httpx.SecurityHeadersConfig{HSTSMaxAge: s.cfg.HTTP.HSTSMaxAge}))
+	r.Use(csrf.Handler)
+
+	r.Route("/api", func(r chi.Router) {
+{{- if .Features.Session}}
+		r.Use(s.sessions.LoadAndSave)
+{{- end}}
+		r.Group(s.mountPublicRoutes)
+{{- if .Features.Auth}}
+		r.Group(s.mountAuthenticatedRoutes)
+{{- end}}
+	})
+	return r, nil
+}
+
+// trustedProxyIP sets RemoteAddr to the client IP seen by the outermost
+// trusted proxy, so rate limiting keys on it. Each proxy appends the address it
+// received the request from to X-Forwarded-For, so only the entries it added
+// are trustworthy: counting from the right skips whatever the client forged.
+// With no trusted proxies the header is ignored entirely.
+func trustedProxyIP(proxies int) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		if proxies <= 0 {
+			return next
+		}
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+			if len(hops) >= proxies {
+				if ip, err := netip.ParseAddr(strings.TrimSpace(hops[len(hops)-proxies])); err == nil {
+					r.RemoteAddr = ip.String()
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func (s *Server) pingDB(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	return s.pool.Ping(ctx)
+}
+
+func (s *Server) mountPublicRoutes(r chi.Router) {
+{{- if .Features.Session}}
+	loginLimiter := httpx.NewRateLimiter(10, time.Minute)
+	r.With(loginLimiter.Middleware(nil)).Post("/auth/login", s.login)
+	r.Post("/auth/logout", s.logout)
+{{- end}}
+{{- if and .Features.GraphQL (not .Features.Auth)}}
+	s.mountGraphQLRoutes(r)
+{{- end}}
+}
+{{- if .Features.Auth}}
+
+func (s *Server) mountAuthenticatedRoutes(r chi.Router) {
+	r.Use(auth.Middleware(auth.Options{
+{{- if .Features.Session}}
+		Sessions: s.sessions,
+{{- end}}
+{{- if .Features.APIKey}}
+		APIKeys:      s.store,
+		APIKeyPrefix: s.cfg.APIKey.Prefix,
+{{- end}}
+	}))
+	r.Get("/me", s.me)
+{{- if .Features.GraphQL}}
+	s.mountGraphQLRoutes(r)
+{{- end}}
+}
+{{- end}}

@@ -1,0 +1,89 @@
+{{- if .Features.GraphQL -}}
+package web
+
+import (
+{{- if .Features.Subscriptions}}
+	"net/http"
+	"net/url"
+	"slices"
+	"time"
+
+{{end -}}
+	"github.com/99designs/gqlgen/graphql/handler"
+	"github.com/99designs/gqlgen/graphql/handler/extension"
+	"github.com/99designs/gqlgen/graphql/handler/lru"
+	"github.com/99designs/gqlgen/graphql/handler/transport"
+	"github.com/99designs/gqlgen/graphql/playground"
+	"github.com/go-chi/chi/v5"
+{{- if .Features.Subscriptions}}
+	coderws "github.com/coder/websocket"
+{{- end}}
+	"github.com/vektah/gqlparser/v2/ast"
+
+	"{{.Module}}/graph"
+)
+
+// mountGraphQLRoutes serves the API and its playground. It is mounted by the
+// caller: inside the authenticated group when authentication is enabled.
+func (s *Server) mountGraphQLRoutes(r chi.Router) {
+	srv := handler.New(graph.NewExecutableSchema(graph.Config{
+		Resolvers: graph.NewResolver(s.logger{{if .Features.Auth}}, s.authz{{end}}),
+	}))
+	srv.AddTransport(transport.Options{})
+	srv.AddTransport(transport.POST{})
+{{- if .Features.Subscriptions}}
+	srv.AddTransport(transport.Websocket{
+		KeepAlivePingInterval: 10 * time.Second,
+		Implementation: transport.CoderWebsocketImplementation{
+			AcceptOptions: coderws.AcceptOptions{OriginPatterns: originHosts(s.cfg.HTTP.AllowedOrigins)},
+		},
+	})
+{{- end}}
+	srv.SetQueryCache(lru.New[*ast.QueryDocument](1000))
+	srv.SetErrorPresenter(graph.NewErrorPresenter(s.logger))
+	srv.SetRecoverFunc(graph.NewRecoverFunc(s.logger))
+	// Introspection feeds the playground; disable it if the schema is private.
+	srv.Use(extension.Introspection{})
+
+{{- if .Features.Subscriptions}}
+	r.Handle("/graphql", s.restrictWebSocketOrigin(srv))
+{{- else}}
+	r.Handle("/graphql", srv)
+{{- end}}
+	r.Handle("/playground", playground.ApolloSandboxHandler(
+		"{{.AppName}} GraphQL",
+		"/api/graphql",
+		playground.WithApolloSandboxInitialStateIncludeCookies(true),
+	))
+}
+{{- if .Features.Subscriptions}}
+
+// restrictWebSocketOrigin only lets the configured origins open a WebSocket.
+// The session cookie rides along on the handshake, so without this check any
+// site could hijack a logged-in visitor's connection (CORS does not cover
+// WebSockets). Browsers always send Origin; a missing one is refused too.
+// Any Upgrade header triggers the check, not just "websocket": gqlgen treats
+// every non-empty Upgrade as a WebSocket handshake and the WebSocket library
+// accepts "websocket" anywhere in a comma-separated list.
+// The WebSocket library re-checks the origin by host only, as a second layer.
+func (s *Server) restrictWebSocketOrigin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.Header.Values("Upgrade")) > 0 && !slices.Contains(s.cfg.HTTP.AllowedOrigins, r.Header.Get("Origin")) {
+			http.Error(w, "origin not allowed", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func originHosts(origins []string) []string {
+	hosts := make([]string, 0, len(origins))
+	for _, o := range origins {
+		if u, err := url.Parse(o); err == nil {
+			hosts = append(hosts, u.Host)
+		}
+	}
+	return hosts
+}
+{{- end}}
+{{- end}}

@@ -88,6 +88,10 @@ func runScaffold(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("scaffold configuration not found or disabled in %s", cfgFile)
 	}
 
+	if err := cfg.Scaffold.Validate(); err != nil {
+		return fmt.Errorf("invalid scaffold config: %w", err)
+	}
+
 	// Override force flag from command line if provided
 	if forceScaffold {
 		cfg.Scaffold.Force = true
@@ -103,8 +107,8 @@ func runScaffold(cmd *cobra.Command, args []string) error {
 	fmt.Println("\n✓ Project scaffolded successfully!")
 	fmt.Printf("\nNext steps:\n")
 	fmt.Printf("  cd %s\n", cfg.Scaffold.OutputDir)
-	fmt.Printf("  cd backend && go mod tidy\n")
-	fmt.Printf("  cd backend && go run main.go serve\n")
+	fmt.Printf("  cd backend && go mod tidy -e && go generate ./... && go mod tidy\n")
+	fmt.Printf("  cd backend && go run . migrate up && go run . serve\n")
 
 	return nil
 }
@@ -137,6 +141,11 @@ templates:
 #   template_dir: "templates/project"
 #   output_dir: "../myapp"
 #   force: false  # Set to true to overwrite existing files
+#   # Optional parts of the generated project
+#   features:
+#     graphql: true
+#     subscriptions: true   # needs graphql and session
+#     auth: [session, apikey]
 #   variables:
 #     Module: "github.com/user/myapp"
 #     AppName: "myapp"

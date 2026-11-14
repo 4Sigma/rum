@@ -1,0 +1,60 @@
+{{- if .Features.GraphQL -}}
+package graph
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+
+	"github.com/99designs/gqlgen/graphql"
+{{- if .Features.Auth}}
+	"github.com/rum-go-framework/authn"
+	"github.com/rum-go-framework/authz"
+{{- end}}
+	"github.com/rum-go-framework/db"
+	"github.com/vektah/gqlparser/v2/gqlerror"
+)
+
+// NewErrorPresenter decides what clients see of a resolver error. Errors that
+// already carry a "code" extension (validation, parsing, or a *gqlerror.Error
+// you built on purpose) go through untouched; known sentinels get a stable
+// code; everything else is logged and hidden, so internals never leak.
+func NewErrorPresenter(logger *slog.Logger) graphql.ErrorPresenterFunc {
+	return func(ctx context.Context, err error) *gqlerror.Error {
+		gqlErr := graphql.DefaultErrorPresenter(ctx, err)
+		if _, ok := gqlErr.Extensions["code"]; ok {
+			return gqlErr
+		}
+
+		code, message := "INTERNAL", "internal error"
+		switch {
+		case errors.Is(err, db.ErrNotFound):
+			code, message = "NOT_FOUND", "not found"
+		case errors.Is(err, db.ErrConflict):
+			code, message = "CONFLICT", "already exists"
+{{- if .Features.Auth}}
+		case errors.Is(err, authn.ErrUnauthenticated):
+			code, message = "UNAUTHENTICATED", "unauthenticated"
+		case errors.Is(err, authz.ErrUnauthorized):
+			code, message = "FORBIDDEN", "forbidden"
+{{- end}}
+		default:
+			logger.ErrorContext(ctx, "graphql resolver error", "error", err, "path", gqlErr.Path)
+		}
+
+		gqlErr.Message = message
+		gqlErr.Extensions = map[string]any{"code": code}
+		return gqlErr
+	}
+}
+
+// NewRecoverFunc turns a resolver panic into a logged, opaque error. gqlgen
+// recovers panics itself, so the HTTP Recoverer never sees them.
+func NewRecoverFunc(logger *slog.Logger) graphql.RecoverFunc {
+	return func(ctx context.Context, p any) error {
+		logger.ErrorContext(ctx, "graphql resolver panic", "panic", fmt.Sprint(p))
+		return errors.New("internal error")
+	}
+}
+{{- end}}
