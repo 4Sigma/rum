@@ -177,8 +177,8 @@ scaffold:
   enabled: true
   output_dir: "../myapp"   # relative to this file
   backend:
-    GoVersion: "1.25"
-    AlpineVersion: "3.22"
+    GoVersion: "1.27"
+    AlpineVersion: "3.24"
   docker_compose:
     PostgreSQLVersion: "17"
   features:

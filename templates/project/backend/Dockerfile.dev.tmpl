@@ -1,8 +1,8 @@
 FROM golang:{{.GoVersion}}-alpine{{.AlpineVersion}} AS build
 ENV GOCACHE=/tmp/.cache
 
-RUN    go install github.com/air-verse/air@latest          \
-    && go install github.com/go-delve/delve/cmd/dlv@latest
+RUN    go install github.com/air-verse/air@v1.67.4          \
+    && go install github.com/go-delve/delve/cmd/dlv@v1.27.2
 
 WORKDIR /app
 RUN mkdir -p /app/tmp

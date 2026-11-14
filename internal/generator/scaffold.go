@@ -195,8 +195,8 @@ func (g *ScaffoldGenerator) render(templatePath string, data *TemplateData, owne
 func (g *ScaffoldGenerator) buildTemplateData() *TemplateData {
 	data := &TemplateData{
 		// Default versions
-		GoVersion:         "1.25",
-		AlpineVersion:     "3.22",
+		GoVersion:         "1.27",
+		AlpineVersion:     "3.24",
 		PostgreSQLVersion: "17",
 	}
 
