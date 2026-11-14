@@ -9,9 +9,6 @@ import (
 	"strings"
 
 	"github.com/rum-go-framework/db"
-{{- if .Features.APIKey}}
-	"github.com/rum-go-framework/apikey"
-{{- end}}
 	"github.com/rum-go-framework/password"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -59,47 +56,13 @@ var userCreateCmd = &cobra.Command{
 		return nil
 	},
 }
-{{- if .Features.APIKey}}
-
-var apiKeyName string
-
-var userAPIKeyCmd = &cobra.Command{
-	Use:   "apikey",
-	Short: "Issue an API key for a user; the token is shown once",
-	RunE: func(cmd *cobra.Command, _ []string) error {
-		pool, err := db.Open(cmd.Context(), cfg.DB.DSN(), db.WithLogger(logger), db.WithMaxConns(2))
-		if err != nil {
-			return fmt.Errorf("opening database: %w", err)
-		}
-		defer pool.Close()
-
-		store := postgresql.NewStore(pool)
-		userID, err := store.UserIDByEmail(cmd.Context(), userEmail)
-		if err != nil {
-			return err
-		}
-		token, hash, err := apikey.Generate(cfg.APIKey.Prefix)
-		if err != nil {
-			return fmt.Errorf("generating api key: %w", err)
-		}
-		if err := store.CreateAPIKey(cmd.Context(), hash, userID, apiKeyName); err != nil {
-			return fmt.Errorf("storing api key: %w", err)
-		}
-		fmt.Println(token)
-		return nil
-	},
-}
-{{- end}}
 
 func newUserCmd() *cobra.Command {
 	userCmd.PersistentFlags().StringVar(&userEmail, "email", "", "user email")
 	_ = userCmd.MarkPersistentFlagRequired("email")
 	userCmd.AddCommand(userCreateCmd)
 {{- if .Features.APIKey}}
-
-	userAPIKeyCmd.Flags().StringVar(&apiKeyName, "name", "", "label for the key")
-	_ = userAPIKeyCmd.MarkFlagRequired("name")
-	userCmd.AddCommand(userAPIKeyCmd)
+	userCmd.AddCommand(newUserAPIKeyCmd())
 {{- end}}
 	return userCmd
 }

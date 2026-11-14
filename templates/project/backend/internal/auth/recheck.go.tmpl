@@ -1,0 +1,46 @@
+{{- if and .Features.GraphQL .Features.Subscriptions .Features.Auth -}}
+package auth
+
+import (
+	"fmt"
+	"net/http"
+
+	"github.com/rum-go-framework/authn"
+)
+
+// Recheck returns a function that authenticates r again from scratch, for
+// connections that outlive the request that opened them (WebSocket): the
+// handshake is the only time Middleware runs, so a logout, an expired session
+// or a revoked key would otherwise go unnoticed until the client leaves.
+// It applies the same rules as Middleware; the returned error says the
+// credentials no longer hold.
+//
+// r must not have gone through the session middleware: scs would hand back
+// the data it loaded at the handshake instead of asking the store. Pass a
+// clone on a fresh context, as EndWebSocketOnAuthLoss does.
+func Recheck(o Options) func(r *http.Request) error {
+	a := authenticator(o)
+	return func(r *http.Request) error {
+{{- if .Features.Session}}
+		var token string
+		if c, err := r.Cookie(o.Sessions.Cookie.Name); err == nil {
+			token = c.Value
+		}
+		ctx, err := o.Sessions.Load(r.Context(), token)
+		if err != nil {
+			return fmt.Errorf("auth: reload session: %w", err)
+		}
+		r = r.WithContext(ctx)
+{{- end}}
+		s, err := a.Authenticate(r)
+		if err != nil {
+			return err
+		}
+		if s.IsZero() {
+			return authn.ErrUnauthenticated
+		}
+		_, err = buildAuthContext(r.Context(), s)
+		return err
+	}
+}
+{{- end}}

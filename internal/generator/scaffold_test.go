@@ -106,9 +106,6 @@ func TestScaffoldOwnership(t *testing.T) {
 	if got := read("web/x_gen.go"); !strings.HasPrefix(got, genHeader) {
 		t.Errorf("generated file lacks the header:\n%s", got)
 	}
-	if want := []string{"web/gql_gen.go", "web/x_gen.go"}; !slices.Equal(sorted(res.NewGenFiles()), want) {
-		t.Errorf("NewGenFiles = %v, want %v", res.NewGenFiles(), want)
-	}
 
 	// Nothing changed in the config: nothing is touched.
 	if res := run(); len(res.Created)+len(res.Updated)+len(res.Deleted) != 0 || res.Unchanged != 3 {

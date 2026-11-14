@@ -1,0 +1,39 @@
+{{- if .Features.APIKey -}}
+package postgresql
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/rum-go-framework/db"
+
+	"{{.Module}}/internal/repository/postgresql/sqlc"
+)
+
+func (s *Store) UserIDByEmail(ctx context.Context, email string) (uuid.UUID, error) {
+	u, err := s.q.GetUserByEmail(ctx, sqlc.GetUserByEmailParams{Email: email})
+	if errors.Is(db.Classify(err), db.ErrNotFound) {
+		return uuid.Nil, fmt.Errorf("no user with email %s", email)
+	}
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("finding user by email: %w", err)
+	}
+	return u.ID, nil
+}
+
+func (s *Store) CreateAPIKey(ctx context.Context, hash [32]byte, userID uuid.UUID, name string) error {
+	return db.Classify(s.q.CreateAPIKey(ctx, sqlc.CreateAPIKeyParams{Hash: hash[:], UserID: userID, Name: name}))
+}
+
+// LookupByHash implements apikey.Store. Revoked keys are filtered out by the
+// query, so they are reported like unknown ones.
+func (s *Store) LookupByHash(ctx context.Context, hash [32]byte) (string, error) {
+	id, err := s.q.GetAPIKeyOwner(ctx, sqlc.GetAPIKeyOwnerParams{Hash: hash[:]})
+	if err != nil {
+		return "", fmt.Errorf("looking up api key: %w", db.Classify(err))
+	}
+	return id.String(), nil
+}
+{{- end}}

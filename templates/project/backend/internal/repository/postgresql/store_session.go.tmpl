@@ -1,0 +1,26 @@
+{{- if .Features.Session -}}
+package postgresql
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/rum-go-framework/db"
+	"github.com/rum-go-framework/session"
+
+	"{{.Module}}/internal/repository/postgresql/sqlc"
+)
+
+// FindByLogin implements session.CredentialStore.
+func (s *Store) FindByLogin(ctx context.Context, login string) (id, phcHash string, err error) {
+	u, err := s.q.GetUserByEmail(ctx, sqlc.GetUserByEmailParams{Email: login})
+	if errors.Is(db.Classify(err), db.ErrNotFound) {
+		return "", "", session.ErrUserNotFound
+	}
+	if err != nil {
+		return "", "", fmt.Errorf("finding user by email: %w", err)
+	}
+	return u.ID.String(), u.PasswordHash, nil
+}
+{{- end}}

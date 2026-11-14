@@ -52,7 +52,8 @@ Ownership is decided by file name:
   touches it again.
 
 To add a feature later, edit rum.yaml in the project and run "rum scaffold"
-again. New rum-owned files appear; mounting them in your code is up to you.
+again. New files appear; wiring them into your code is up to you, see
+https://github.com/4Sigma/rum/blob/main/docs/enabling-features.md
 
 A relative output_dir is resolved against the directory of the config file,
 so output_dir: "." means "the project this rum.yaml lives in". Templates are
@@ -141,6 +142,9 @@ func resolveFrom(base, path string) string {
 	return filepath.Join(base, path)
 }
 
+// enablingFeaturesDoc is where the per-feature wiring edits are documented.
+const enablingFeaturesDoc = "https://github.com/4Sigma/rum/blob/main/docs/enabling-features.md"
+
 func printResult(res *generator.Result, dir string) {
 	for _, group := range []struct {
 		label string
@@ -153,9 +157,9 @@ func printResult(res *generator.Result, dir string) {
 	fmt.Printf("%d created, %d updated, %d deleted, %d unchanged (%s)\n",
 		len(res.Created), len(res.Updated), len(res.Deleted), res.Unchanged, dir)
 
-	switch gen := res.NewGenFiles(); {
-	case res.ProjectExisted && len(gen) > 0:
-		fmt.Printf("\nNew rum-owned files were added to an existing project. Your own code does not use them yet:\nmount or wire them where needed, then run go mod tidy (and go generate) in backend/.\n")
+	switch {
+	case res.ProjectExisted && len(res.Created) > 0:
+		fmt.Printf("\nNew files were added to an existing project. Your own code does not use them yet.\nThe edits to wire a feature in (server.go, serve.go, ...) are listed per feature in:\n  %s\nthen run go mod tidy -e, go generate and go mod tidy in backend/.\n", enablingFeaturesDoc)
 	case !res.ProjectExisted:
 		fmt.Printf("\nNext steps:\n  cd %s/backend && go mod tidy -e && go generate ./... && go mod tidy\n  go run . migrate up && go run . serve\n", dir)
 	}

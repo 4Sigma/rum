@@ -88,7 +88,7 @@ rum scaffold             # idempotent: unchanged input means no file changes
 go mod tidy -e && go generate ./... && go mod tidy   # in backend/
 ```
 
-rum adds the new `_gen.go` files and prints a hint. It does not edit your files, so you mount the new handler in your router yourself, usually with one line. When you disable a feature, its `_gen.go` files are deleted and rum tells you to remove any references to them.
+rum adds the new `_gen.go` and one-time files and prints a hint, but it does not edit your files: you wire the new feature into the router, `serve.go` and so on yourself. [docs/enabling-features.md](docs/enabling-features.md) lists the exact edits per feature (GraphQL, session, API keys, subscriptions), verified against a fresh scaffold. When you disable a feature, its `_gen.go` files are deleted and rum tells you to remove any references to them.
 
 ## `rum gen enum`
 

@@ -72,17 +72,6 @@ type Result struct {
 	ProjectExisted bool
 }
 
-// NewGenFiles returns the rum-owned files created by this run.
-func (r *Result) NewGenFiles() []string {
-	var files []string
-	for _, f := range r.Created {
-		if strings.HasSuffix(f, genSuffix) {
-			files = append(files, f)
-		}
-	}
-	return files
-}
-
 // ScaffoldGenerator generates a complete project structure from templates
 type ScaffoldGenerator struct {
 	config *config.ScaffoldConfig
