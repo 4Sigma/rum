@@ -102,7 +102,7 @@ func NewScaffoldGenerator(cfg *config.ScaffoldConfig) *ScaffoldGenerator {
 // Generate creates or updates the project: rum-owned files are brought up to
 // date, user-owned files are only created when missing.
 func (g *ScaffoldGenerator) Generate() (*Result, error) {
-	res := &Result{ProjectExisted: g.projectExists()}
+	res := &Result{}
 	data := g.buildTemplateData()
 
 	err := fs.WalkDir(g.fsys, ".", func(path string, d fs.DirEntry, err error) error {
@@ -115,13 +115,6 @@ func (g *ScaffoldGenerator) Generate() (*Result, error) {
 		return nil, err
 	}
 	return res, nil
-}
-
-// projectExists tells a first scaffold from a re-run, which is when newly
-// created rum-owned files need wiring into code the user already owns.
-func (g *ScaffoldGenerator) projectExists() bool {
-	_, err := os.Stat(filepath.Join(g.config.OutputDir, config.DefaultConfigFile))
-	return err == nil
 }
 
 func (g *ScaffoldGenerator) processTemplate(templatePath string, data *TemplateData, res *Result) error {
@@ -138,6 +131,10 @@ func (g *ScaffoldGenerator) processTemplate(templatePath string, data *TemplateD
 	exists := readErr == nil
 	if readErr != nil && !os.IsNotExist(readErr) {
 		return readErr
+	}
+	// rum.yaml alone (from `rum init` in the same dir) is not a project yet.
+	if exists && rel != config.DefaultConfigFile {
+		res.ProjectExisted = true
 	}
 
 	switch {

@@ -159,8 +159,16 @@ func TestEmbeddedTemplatesIdempotent(t *testing.T) {
 				Variables: map[string]string{"Module": "example.com/app", "AppName": "app"},
 				Features:  f,
 			}
-			if _, err := NewScaffoldGenerator(cfg).Generate(); err != nil {
+			// rum init leaves a rum.yaml behind: that alone is not a project.
+			if err := os.WriteFile(filepath.Join(cfg.OutputDir, config.DefaultConfigFile), []byte("scaffold: {}\n"), 0o644); err != nil {
 				t.Fatal(err)
+			}
+			first, err := NewScaffoldGenerator(cfg).Generate()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first.ProjectExisted {
+				t.Error("first scaffold next to a lone rum.yaml reported an existing project")
 			}
 			res, err := NewScaffoldGenerator(cfg).Generate()
 			if err != nil {
