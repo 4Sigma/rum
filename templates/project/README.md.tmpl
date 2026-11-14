@@ -17,7 +17,7 @@
 - Authorization policies in `internal/authzpolicy`
 {{- end}}
 {{- if .Features.GraphQL}}
-- GraphQL with gqlgen at `/api/graphql`, playground at `/api/playground`
+- GraphQL with gqlgen at `/api/graphql`, playground at `/api/playground`{{if .Features.Auth}} (both require authentication: log in first){{end}}
 {{- end}}
 {{- if .Features.Subscriptions}}
 - GraphQL subscriptions over WebSocket, authenticated with the session cookie
@@ -86,6 +86,14 @@ go run . serve
 
 Or run everything, with hot reload, in containers: `docker compose up`, then
 `docker compose exec backend ...` for the commands above.
+
+Host ports are fixed in `docker-compose.yml`. If one is taken, remap it in a
+`docker-compose.override.yml` and point the matching `{{.EnvPrefix}}_*` variable at it.
+{{- if .Features.Session}}
+
+The session cookie is `Secure`: browsers accept it over plain HTTP only on
+`localhost` (not Safari). Use HTTPS anywhere else.
+{{- end}}
 
 ### Configuration
 

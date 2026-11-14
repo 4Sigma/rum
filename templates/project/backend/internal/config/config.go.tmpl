@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/joho/godotenv"
 	"github.com/spf13/viper"
 )
 
@@ -23,6 +24,10 @@ type AppConfig struct{}
 // the file exists, then overlays environment variables named
 // <envPrefix>_<SECTION>_<KEY>, e.g. {{.EnvPrefix}}_DB_HOST.
 func Load(path, envPrefix string) (*Config, error) {
+	// Development defaults for `go run`; variables already set win, and a
+	// missing file is fine (containers get .env through compose env_file).
+	_ = godotenv.Load()
+
 	v := viper.New()
 	SetBaseDefaults(v)
 	// Declare the defaults of your own sections here, too.
