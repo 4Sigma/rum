@@ -188,7 +188,7 @@ Un bus generico `Bus[T]` con `Publish`/`Subscribe`. Serve alle subscription Grap
 - Sottomodulo `pubsub/redis`: per più istanze del backend, riusa il Redis che c'è già per le sessioni.
 
 ### `otel`, `crypto`
-Gli attuali `rum/otel` e `rum/crypto/block_cipher` si spostano nell'org così come sono. `otel` concentra le dipendenze grpc e OTLP: chi non lo importa non le scarica.
+Gli attuali `rum/otel` e `rum/crypto/block_cipher` si spostano nell'org (`otel`, `blockcipher`). `otel` concentra le dipendenze grpc e OTLP: chi non lo importa non le scarica.
 
 ### `oidc` (futuro)
 Login con authorization code e PKCE: alla fine del flusso chiama `session.Login`. In più, un autenticatore Bearer che valida i JWT dell'IdP. Entrambi passano per `authn.Authenticator`, quindi nessuna modifica all'interfaccia.
@@ -204,7 +204,7 @@ CLI e scaffold (`cmd/rum`, `internal/`, `templates/`) e `template_manager` (runt
 - **Cache:** go-redis è già l'astrazione.
 - **Avvio e ciclo di vita delle app:** sarebbe un layer da framework. Bastano errgroup + `signal.NotifyContext` nel codice generato.
 - **Config, helper GraphQL, validatori:** vanno nello scaffold oppure sono troppo piccoli per un modulo.
-- **Token monouso** (reset password, inviti): saranno parte dell'estensione futura di `session`. `http`, `otel` e `crypto/block_cipher` per ora restano dove sono. Se diventano moduli lo decidiamo in seguito.
+- **Token monouso** (reset password, inviti): saranno parte dell'estensione futura di `session`. `http` per ora resta dove è.
 
 ## Scaffold
 

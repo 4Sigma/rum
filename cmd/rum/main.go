@@ -23,10 +23,12 @@ func main() {
 }
 
 var rootCmd = &cobra.Command{
-	Use:     "rum",
-	Short:   "Rum - Code generation toolkit and http framework for Go projects",
-	Long:    `Rum is a code generation toolkit and http framework that helps you generate boilerplate code for templates, services, repositories, and more.`,
-	Version: version,
+	Use:           "rum",
+	Short:         "Rum - Code generation toolkit and http framework for Go projects",
+	Long:          `Rum is a code generation toolkit and http framework that helps you generate boilerplate code for templates, services, repositories, and more.`,
+	Version:       version,
+	SilenceUsage:  true,
+	SilenceErrors: true,
 }
 
 var initCmd = &cobra.Command{
@@ -71,7 +73,27 @@ Example rum.yaml scaffold configuration:
 	RunE: runScaffold,
 }
 
+var genCmd = &cobra.Command{
+	Use:   "gen",
+	Short: "Generate code",
+}
+
+var genEnumCmd = &cobra.Command{
+	Use:   "enum <file.go>",
+	Short: "Generate enum helpers for string types annotated with // ENUM(A, B)",
+	Long: `Generate <file>_enum.go next to the given file, with parsing, text/JSON
+marshalling and database/sql support for every string type annotated with
+// ENUM(A, B). Meant for: //go:generate rum gen enum $GOFILE`,
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		_, err := generator.GenerateEnums(args[0])
+		return err
+	},
+}
+
 func init() {
+	genCmd.AddCommand(genEnumCmd)
+	rootCmd.AddCommand(genCmd)
 	rootCmd.PersistentFlags().StringVarP(&cfgFile, "config", "c", "rum.yaml", "config file path")
 	scaffoldCmd.Flags().BoolVarP(&forceScaffold, "force", "f", false, "overwrite existing files in output directory")
 	rootCmd.AddCommand(initCmd)

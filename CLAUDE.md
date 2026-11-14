@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Rum (`github.com/4Sigma/rum`) is two things in one Go module:
 
 1. A **code-generation CLI** (`cmd/rum`) — scaffolds new Go projects and generates a type-safe template manager.
-2. A **runtime library** — reusable packages (`http`, `otel`, `crypto`, `template_manager`) that scaffolded projects import.
+2. A **runtime library** — reusable packages (`http`, `template_manager`) that scaffolded projects import.
 
 Status: early development. The README and `templates/project/README_TEMPLATES.md` describe a richer generated structure than the templates that currently exist on disk — treat README_TEMPLATES as intent, the `templates/project/` tree as ground truth.
 
@@ -50,7 +50,7 @@ go run ./cmd/rum scaffold -c path/to/rum.yaml
 
 There is no lint step in CI beyond `go build`/`go test` (plus CodeQL + dependency-review workflows).
 
-Note: `rum init`'s output text mentions a `rum gen` command, but only `init` and `scaffold` are registered in `cmd/rum/main.go`. The template-manager generator (`internal/generator/templates.go`, `TemplatesGenerator`) exists and is tested but is **not yet wired to a CLI command**.
+`rum gen enum <file.go>` (usable as `//go:generate rum gen enum $GOFILE`) turns `// ENUM(A, B)` string types into a zero-dependency `<file>_enum.go`, a drop-in for the go-enum subset endomax uses (`internal/generator/enum.go`). The template-manager generator (`internal/generator/templates.go`, `TemplatesGenerator`) exists and is tested but is **not yet wired to a CLI command**.
 
 ## Architecture
 
@@ -72,8 +72,8 @@ Scans glob dirs (supports recursive `**` via `splitRecursivePattern`), derives a
 
 ### Runtime library packages
 - `http/helper.go` — `DecodeJSONBody` (strict JSON: rejects unknown fields, enforces 200MB cap, returns `*MalformedRequest` with an HTTP status) and `JSONResponse` (uniform `Response` envelope: `status`/`code`/`message`/`data`).
-- `otel/otel.go` — `SetupOTelSDK` bootstraps OTLP/gRPC traces+metrics+logs; requires `OTEL_EXPORTER_OTLP_ENDPOINT`; returns a `shutdown` func that must be called.
-- `crypto/block_cipher/` — symmetric block cipher helpers. (Password hashing moved to `github.com/rum-go-framework/password`, sessions to `github.com/rum-go-framework/session`.)
+
+Moved out to `github.com/rum-go-framework/*`: password hashing (`password`), sessions (`session`), OTel bootstrap (`otel`), openssl-compatible stream cipher (`blockcipher`).
 
 ## Module path gotcha
 
