@@ -9,13 +9,7 @@ scaffold:
   docker_compose:
     PostgreSQLVersion: "18"
   enabled: true
-  template_dir: "templates/project"
-  output_dir: "../example-app"
-  force: false  # Set to true to overwrite existing files
-  # Files that should only be generated once (not overwritten on subsequent scaffolds)
-  one_time_files:
-    - "backend/sqlc.yaml"
-    - "backend/.env"
+  output_dir: "../../../example-app"
   # Optional parts of the generated project. Remove the block for a bare backend.
   features:
     graphql: true

@@ -1,27 +1,30 @@
-{{- if .Features.Auth -}}
+{{- if .Features.Session -}}
 package web
 
 import (
-{{- if .Features.Session}}
 	"errors"
-{{- end}}
+	"log/slog"
 	"net/http"
 
+	"github.com/alexedwards/scs/v2"
 	"github.com/rum-go-framework/httpx"
-{{- if .Features.Session}}
 	"github.com/rum-go-framework/session"
-{{- end}}
-
-	"{{.Module}}/internal/auth"
 )
-{{- if .Features.Session}}
+
+// SessionAuth serves cookie-session login and logout. Mount Login behind a
+// rate limiter: it is the endpoint that guesses passwords are sent to.
+type SessionAuth struct {
+	Sessions *scs.SessionManager
+	Store    session.CredentialStore
+	Logger   *slog.Logger
+}
 
 type loginRequest struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
 }
 
-func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+func (a SessionAuth) Login(w http.ResponseWriter, r *http.Request) {
 	var req loginRequest
 	if err := httpx.DecodeJSONBodyLimit(w, r, &req, 4<<10); err != nil {
 		var malformed *httpx.MalformedRequest
@@ -29,43 +32,36 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 			httpx.JSONResponse(w, malformed.Msg, nil, malformed.Status)
 			return
 		}
-		s.logger.ErrorContext(r.Context(), "reading login request", "error", err)
+		a.Logger.ErrorContext(r.Context(), "reading login request", "error", err)
 		httpx.JSONResponse(w, "internal error", nil, http.StatusInternalServerError)
 		return
 	}
 
-	id, err := session.CheckCredentials(r.Context(), s.store, req.Email, req.Password)
+	id, err := session.CheckCredentials(r.Context(), a.Store, req.Email, req.Password)
 	if err != nil {
 		// Whatever went wrong answers the same, so the response never tells
 		// an unknown user from a wrong password. Only the log knows.
 		if !errors.Is(err, session.ErrInvalidCredentials) {
-			s.logger.ErrorContext(r.Context(), "checking credentials", "error", err)
+			a.Logger.ErrorContext(r.Context(), "checking credentials", "error", err)
 		}
 		httpx.JSONResponse(w, "invalid credentials", nil, http.StatusUnauthorized)
 		return
 	}
 
-	if err := session.Login(r.Context(), s.sessions, id); err != nil {
-		s.logger.ErrorContext(r.Context(), "creating session", "error", err)
+	if err := session.Login(r.Context(), a.Sessions, id); err != nil {
+		a.Logger.ErrorContext(r.Context(), "creating session", "error", err)
 		httpx.JSONResponse(w, "internal error", nil, http.StatusInternalServerError)
 		return
 	}
 	httpx.JSONResponse(w, "ok", nil)
 }
 
-func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
-	if err := session.Logout(r.Context(), s.sessions); err != nil {
-		s.logger.ErrorContext(r.Context(), "destroying session", "error", err)
+func (a SessionAuth) Logout(w http.ResponseWriter, r *http.Request) {
+	if err := session.Logout(r.Context(), a.Sessions); err != nil {
+		a.Logger.ErrorContext(r.Context(), "destroying session", "error", err)
 		httpx.JSONResponse(w, "internal error", nil, http.StatusInternalServerError)
 		return
 	}
 	httpx.JSONResponse(w, "ok", nil)
-}
-{{- end}}
-
-func (s *Server) me(w http.ResponseWriter, r *http.Request) {
-	// The authentication middleware guarantees the value is there.
-	ac, _ := auth.From(r.Context())
-	httpx.JSONResponse(w, "ok", ac)
 }
 {{- end}}

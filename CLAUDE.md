@@ -16,7 +16,10 @@ Status: early development. The README and `templates/project/README_TEMPLATES.md
 Rum is an **ecosystem of small, independent Go modules** (`github.com/rum-go-framework/<name>`, one repo + `go.mod` each) plus this **scaffold CLI** that generates a project wired to them. Design: `docs/superpowers/specs/2026-11-14-rum-ecosystem-design.md`.
 
 - **Modules** hold the code whose fixes must reach every project with a dependency bump (authn, session, apikey, password, authz, mail, storage, ...). Stdlib-first, minimal deps; heavy SDK backends live in submodules with their own `go.mod`.
-- **Generated code** owns the wiring (router, routes, middleware order, config, schema, sqlc queries, policies, AuthContext). The user owns and edits it.
+- **Generated code** comes in two kinds, decided by file name:
+  - `*_gen.go` — `DO NOT EDIT`, rum-owned infrastructure (GraphQL handler, session login/logout/me, trusted-proxy middleware, migrate/test-email commands, infra config sections). Rewritten on every `rum scaffold`, deleted when its feature is disabled. Plain functions with explicit deps — never methods on user types, never calling into user code.
+  - Everything else — generated **once**, then the user's (router/server.go, main, cmd root/serve, app config, AuthContext, policies, users schema/migrations/sqlc/store, resolvers). rum never touches it again.
+  The user's router *mounts* the generated handlers: control flow stays in user code. The project keeps its `rum.yaml`; adding a feature = edit it and re-run `rum scaffold` (idempotent; a newly enabled handler must be mounted by hand).
 
 Small interfaces the app implements (like `scs.Store`, `session.CredentialStore`) are fine. **Rum must still never become a framework.** When asked to implement a feature, judge whether it crosses that line; if it does, stop and warn the user before implementing, and help redesign it. Be critical, not agreeable.
 
@@ -44,7 +47,7 @@ go test -v -run TestName ./internal/config            # one test
 
 go run ./cmd/rum init                  # write a sample rum.yaml
 go run ./cmd/rum scaffold              # generate a project from rum.yaml
-go run ./cmd/rum scaffold --force      # overwrite non-empty output dir
+go run ./cmd/rum scaffold              # also: re-run inside a generated project to regenerate in place
 go run ./cmd/rum scaffold -c path/to/rum.yaml
 ```
 
@@ -62,7 +65,7 @@ Everything is driven by **`rum.yaml`** (parsed in `internal/config/config.go`). 
 `HasTemplates()` / `HasScaffold()` gate whether each runs. Example configs live in `examples/scaffold/`.
 
 ### Scaffold flow (`ScaffoldGenerator`)
-Walks `template_dir` (`templates/project/`), processes every `*.tmpl` file through Go's `text/template`, strips the `.tmpl` suffix, and writes to `output_dir`. Template data comes from `buildTemplateData()`, which layers: hardcoded version defaults (Go 1.25 / Alpine 3.22 / Postgres 17) ← `scaffold.variables` map ← `scaffold.backend` / `scaffold.docker_compose` overrides. Refuses a non-empty `output_dir` unless `force`. **One-time files** (e.g. `backend/sqlc.yaml`, `backend/.env`) are skipped if they already exist so re-scaffolding doesn't clobber generated SQL/secrets — see `oneTimeFiles` map in `scaffold.go` plus `one_time_files` in config.
+Walks the templates embedded from `templates/project/` (`templates/embed.go`; `template_dir` is an optional on-disk override for template development), processes every `*.tmpl` file through Go's `text/template`, strips the `.tmpl` suffix, and writes to `output_dir` (relative paths resolve against the config file's dir). Template data comes from `buildTemplateData()`, which layers: hardcoded version defaults (Go 1.25 / Alpine 3.22 / Postgres 17) ← `scaffold.variables` map ← `scaffold.backend` / `scaffold.docker_compose` overrides. Ownership is by file name: `*_gen.go` get the DO NOT EDIT header, are rewritten when content changes and deleted when they render empty; every other file is written only if missing. Re-runs are idempotent; `Generate()` returns a `Result` (created/updated/deleted/unchanged) the CLI prints. The project gets its own `rum.yaml` (`templates/project/rum.yaml.tmpl`, no secrets).
 
 ### Template-generator flow (`TemplatesGenerator`)
 Scans glob dirs (supports recursive `**` via `splitRecursivePattern`), derives a PascalCase const name per template via `pathToPascalCase` (path-prefixed, e.g. `openapi/api.tmpl` → `OpenapiApi`), checks for duplicate const names and validates template syntax, then emits `templates_gen.go` (`outputTemplate` in `templates.go`). That generated file `//go:embed`s the templates and wires up a `rumtpl.Manager`.

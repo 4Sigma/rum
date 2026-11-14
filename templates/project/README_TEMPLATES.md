@@ -68,7 +68,6 @@ To use these templates with rum:
 ```yaml
 scaffold:
   enabled: true
-  template_dir: "templates/project"
   output_dir: "../myapp"
   variables:
     Module: "github.com/user/myapp"

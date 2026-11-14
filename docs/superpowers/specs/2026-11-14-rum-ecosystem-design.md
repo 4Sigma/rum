@@ -27,7 +27,7 @@ In ogni progetto voglio scrivere solo ciò che è davvero specifico: le policy d
 - OIDC: va solo previsto nel design, non implementato.
 - Frontend: è un altro capitolo, se ne parla in un design separato.
 - Upload, TOTP, inviti, conferma email: emergono dai progetti, ma restano fuori dalla prima iterazione. Vanno annotati come estensioni future del modulo `session`/auth.
-- Un comando `rum add <feature>` per progetti già esistenti: i flag valgono solo alla creazione.
+- Un comando `rum add <feature>`: superato. Il progetto conserva il suo `rum.yaml`; per aggiungere una feature si modifica e si rilancia `rum scaffold`, che è idempotente (vedi "Proprietà dei file generati").
 - Modulo JWT separato: la validazione dei token Bearer arriverà con `oidc`.
 
 ## Anti-obiettivi (se succede, abbiamo fallito anche se funziona)
@@ -208,7 +208,12 @@ CLI e scaffold (`cmd/rum`, `internal/`, `templates/`) e `template_manager` (runt
 
 ## Scaffold
 
-### Flag in `rum.yaml` (valgono solo alla creazione)
+### Proprietà dei file generati (decisione 2026-11-14)
+- `*_gen.go`: `DO NOT EDIT`, di rum. Ogni `rum scaffold` li riscrive; se la feature è disattivata li cancella. Sono funzioni con dipendenze esplicite (handler GraphQL, login/logout/me, middleware trusted proxy, comandi migrate/test-email, sezioni di config infrastrutturali).
+- Tutto il resto viene generato una volta e poi è dell'utente: router, main, config dell'app, AuthContext, policy, schema/migrazioni/query/store degli utenti, resolver. La tabella utenti è dominio dell'app.
+- Il router dell'utente monta gli handler generati. Una feature attivata dopo genera il suo `_gen.go`, ma va montata a mano (rum stampa un suggerimento).
+
+### Flag in `rum.yaml` (si possono cambiare e rigenerare)
 ```yaml
 scaffold:
   features:
@@ -252,7 +257,7 @@ Dopo la generazione il progetto non dipende dalla CLI `rum`. Dipende solo dai mo
 3. `httpx`, `db`, `mail`; spostamento di `pdf`.
 4. Scaffold: flag `features`, `server.go`, cartella auth, migrazioni e adattatori, gqlgen e subscription, CLI, config, infra.
 5. `storage` (modulo principale + `storage/s3`).
-6. Futuro: `oidc`, TOTP, inviti, conferma email, `rum add`, frontend.
+6. Futuro: `oidc`, TOTP, inviti, conferma email, frontend.
 
 **Repo pubblici su GitHub** (`github.com/rum-go-framework`).
 

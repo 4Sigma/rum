@@ -1,0 +1,55 @@
+package cmd
+
+import (
+	"fmt"
+	"log/slog"
+
+	"github.com/rum-go-framework/mail"
+	"github.com/spf13/cobra"
+
+	"{{.Module}}/internal/config"
+)
+
+func newTestEmailCmd(mailConfig func() config.MailConfig) *cobra.Command {
+	var to string
+	cmd := &cobra.Command{
+		Use:   "test-email",
+		Short: "Send a test email with the configured mail settings",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			err := newMailer(mailConfig()).Send(cmd.Context(), mail.Message{
+				To:      []string{to},
+				Subject: "{{.AppName}} test email",
+				Text:    "If you can read this, outgoing mail is configured correctly.",
+			})
+			if err != nil {
+				return fmt.Errorf("sending test email: %w", err)
+			}
+			fmt.Println("test email sent to", to)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&to, "to", "", "recipient address")
+	_ = cmd.MarkFlagRequired("to")
+	return cmd
+}
+
+// newMailer builds the sender for the mail settings; the app can use it too.
+func newMailer(c config.MailConfig) mail.Sender {
+	if c.Mode == "log" {
+		return mail.NewLog(slog.Default())
+	}
+
+	tls := map[string]mail.TLSMode{
+		"starttls": mail.StartTLS,
+		"implicit": mail.ImplicitTLS,
+		"none":     mail.NoTLS,
+	}[c.TLS]
+	return mail.NewSMTP(mail.SMTPConfig{
+		Host:     c.Host,
+		Port:     c.Port,
+		Username: c.Username,
+		Password: c.Password,
+		TLS:      tls,
+		From:     c.From,
+	})
+}

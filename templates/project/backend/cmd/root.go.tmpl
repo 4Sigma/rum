@@ -35,6 +35,14 @@ var rootCmd = &cobra.Command{
 
 func init() {
 	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default ./config.yaml, optional)")
+	rootCmd.AddCommand(
+		newServeCmd(),
+		newMigrateCmd(func() string { return cfg.DB.DSN() }),
+		newTestEmailCmd(func() config.MailConfig { return cfg.Mail }),
+{{- if .Features.Auth}}
+		newUserCmd(),
+{{- end}}
+	)
 }
 
 // Execute runs the root command. Cobra has already printed the error by the

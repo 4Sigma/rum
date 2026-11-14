@@ -1,13 +1,12 @@
-// Package web wires the HTTP server: router, middleware and routes.
+// Package web wires the HTTP server: router, middleware and routes. The
+// router is yours; the *_gen.go files hold handlers and middleware rum keeps
+// up to date for you to mount here.
 package web
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"net/http"
-	"net/netip"
-	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -23,6 +22,9 @@ import (
 {{- end}}
 
 	"{{.Module}}/internal/config"
+{{- if .Features.GraphQL}}
+	"{{.Module}}/graph"
+{{- end}}
 {{- if .Features.Auth}}
 	"{{.Module}}/internal/auth"
 	"{{.Module}}/internal/authzpolicy"
@@ -67,11 +69,9 @@ func NewHandler(d Deps) (http.Handler, error) {
 }
 
 func (s *Server) router() (http.Handler, error) {
-	csrf := http.NewCrossOriginProtection()
-	for _, origin := range s.cfg.HTTP.AllowedOrigins {
-		if err := csrf.AddTrustedOrigin(origin); err != nil {
-			return nil, fmt.Errorf("trusting origin %q: %w", origin, err)
-		}
+	csrf, err := newCSRFProtection(s.cfg.HTTP.AllowedOrigins)
+	if err != nil {
+		return nil, err
 	}
 
 	r := chi.NewRouter()
@@ -109,28 +109,6 @@ func (s *Server) router() (http.Handler, error) {
 	return r, nil
 }
 
-// trustedProxyIP sets RemoteAddr to the client IP seen by the outermost
-// trusted proxy, so rate limiting keys on it. Each proxy appends the address it
-// received the request from to X-Forwarded-For, so only the entries it added
-// are trustworthy: counting from the right skips whatever the client forged.
-// With no trusted proxies the header is ignored entirely.
-func trustedProxyIP(proxies int) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		if proxies <= 0 {
-			return next
-		}
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
-			if len(hops) >= proxies {
-				if ip, err := netip.ParseAddr(strings.TrimSpace(hops[len(hops)-proxies])); err == nil {
-					r.RemoteAddr = ip.String()
-				}
-			}
-			next.ServeHTTP(w, r)
-		})
-	}
-}
-
 func (s *Server) pingDB(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
@@ -139,9 +117,10 @@ func (s *Server) pingDB(ctx context.Context) error {
 
 func (s *Server) mountPublicRoutes(r chi.Router) {
 {{- if .Features.Session}}
+	sessionAuth := SessionAuth{Sessions: s.sessions, Store: s.store, Logger: s.logger}
 	loginLimiter := httpx.NewRateLimiter(10, time.Minute)
-	r.With(loginLimiter.Middleware(nil)).Post("/auth/login", s.login)
-	r.Post("/auth/logout", s.logout)
+	r.With(loginLimiter.Middleware(nil)).Post("/auth/login", sessionAuth.Login)
+	r.Post("/auth/logout", sessionAuth.Logout)
 {{- end}}
 {{- if and .Features.GraphQL (not .Features.Auth)}}
 	s.mountGraphQLRoutes(r)
@@ -163,5 +142,23 @@ func (s *Server) mountAuthenticatedRoutes(r chi.Router) {
 {{- if .Features.GraphQL}}
 	s.mountGraphQLRoutes(r)
 {{- end}}
+}
+
+func (s *Server) me(w http.ResponseWriter, r *http.Request) {
+	// The authentication middleware guarantees the value is there.
+	ac, _ := auth.From(r.Context())
+	httpx.JSONResponse(w, "ok", ac)
+}
+{{- end}}
+{{- if .Features.GraphQL}}
+
+// mountGraphQLRoutes serves the API and its playground. It is mounted by the
+// caller: inside the authenticated group when authentication is enabled.
+func (s *Server) mountGraphQLRoutes(r chi.Router) {
+	schema := graph.NewExecutableSchema(graph.Config{
+		Resolvers: graph.NewResolver(s.logger{{if .Features.Auth}}, s.authz{{end}}),
+	})
+	r.Handle("/graphql", NewGraphQLHandler(schema, s.logger, s.cfg.HTTP.AllowedOrigins))
+	r.Handle("/playground", NewGraphQLPlayground("{{.AppName}} GraphQL", "/api/graphql"))
 }
 {{- end}}

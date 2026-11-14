@@ -1,0 +1,42 @@
+package web
+
+import (
+	"fmt"
+	"net/http"
+	"net/netip"
+	"strings"
+)
+
+// trustedProxyIP sets RemoteAddr to the client IP seen by the outermost
+// trusted proxy, so rate limiting keys on it. Each proxy appends the address it
+// received the request from to X-Forwarded-For, so only the entries it added
+// are trustworthy: counting from the right skips whatever the client forged.
+// With no trusted proxies the header is ignored entirely.
+func trustedProxyIP(proxies int) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		if proxies <= 0 {
+			return next
+		}
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+			if len(hops) >= proxies {
+				if ip, err := netip.ParseAddr(strings.TrimSpace(hops[len(hops)-proxies])); err == nil {
+					r.RemoteAddr = ip.String()
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// newCSRFProtection builds http.CrossOriginProtection, which compares origins
+// verbatim: allowedOrigins are the browser origins trusted besides this host.
+func newCSRFProtection(allowedOrigins []string) (*http.CrossOriginProtection, error) {
+	csrf := http.NewCrossOriginProtection()
+	for _, origin := range allowedOrigins {
+		if err := csrf.AddTrustedOrigin(origin); err != nil {
+			return nil, fmt.Errorf("trusting origin %q: %w", origin, err)
+		}
+	}
+	return csrf, nil
+}

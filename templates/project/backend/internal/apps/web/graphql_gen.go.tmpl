@@ -2,19 +2,20 @@
 package web
 
 import (
-{{- if .Features.Subscriptions}}
+	"log/slog"
 	"net/http"
+{{- if .Features.Subscriptions}}
 	"net/url"
 	"slices"
 	"time"
+{{- end}}
 
-{{end -}}
+	"github.com/99designs/gqlgen/graphql"
 	"github.com/99designs/gqlgen/graphql/handler"
 	"github.com/99designs/gqlgen/graphql/handler/extension"
 	"github.com/99designs/gqlgen/graphql/handler/lru"
 	"github.com/99designs/gqlgen/graphql/handler/transport"
 	"github.com/99designs/gqlgen/graphql/playground"
-	"github.com/go-chi/chi/v5"
 {{- if .Features.Subscriptions}}
 	coderws "github.com/coder/websocket"
 {{- end}}
@@ -23,38 +24,39 @@ import (
 	"{{.Module}}/graph"
 )
 
-// mountGraphQLRoutes serves the API and its playground. It is mounted by the
-// caller: inside the authenticated group when authentication is enabled.
-func (s *Server) mountGraphQLRoutes(r chi.Router) {
-	srv := handler.New(graph.NewExecutableSchema(graph.Config{
-		Resolvers: graph.NewResolver(s.logger{{if .Features.Auth}}, s.authz{{end}}),
-	}))
+// NewGraphQLHandler serves the API for the given schema. Mount it where you
+// want it protected: inside the authenticated group when authentication is
+// enabled. allowedOrigins are the browser origins that may open a WebSocket
+// (subscriptions); it is unused without them.
+func NewGraphQLHandler(es graphql.ExecutableSchema, logger *slog.Logger, allowedOrigins []string) http.Handler {
+	srv := handler.New(es)
 	srv.AddTransport(transport.Options{})
 	srv.AddTransport(transport.POST{})
 {{- if .Features.Subscriptions}}
 	srv.AddTransport(transport.Websocket{
 		KeepAlivePingInterval: 10 * time.Second,
 		Implementation: transport.CoderWebsocketImplementation{
-			AcceptOptions: coderws.AcceptOptions{OriginPatterns: originHosts(s.cfg.HTTP.AllowedOrigins)},
+			AcceptOptions: coderws.AcceptOptions{OriginPatterns: originHosts(allowedOrigins)},
 		},
 	})
 {{- end}}
 	srv.SetQueryCache(lru.New[*ast.QueryDocument](1000))
-	srv.SetErrorPresenter(graph.NewErrorPresenter(s.logger))
-	srv.SetRecoverFunc(graph.NewRecoverFunc(s.logger))
+	srv.SetErrorPresenter(graph.NewErrorPresenter(logger))
+	srv.SetRecoverFunc(graph.NewRecoverFunc(logger))
 	// Introspection feeds the playground; disable it if the schema is private.
 	srv.Use(extension.Introspection{})
-
 {{- if .Features.Subscriptions}}
-	r.Handle("/graphql", s.restrictWebSocketOrigin(srv))
+	return restrictWebSocketOrigin(srv, allowedOrigins)
 {{- else}}
-	r.Handle("/graphql", srv)
+	return srv
 {{- end}}
-	r.Handle("/playground", playground.ApolloSandboxHandler(
-		"{{.AppName}} GraphQL",
-		"/api/graphql",
-		playground.WithApolloSandboxInitialStateIncludeCookies(true),
-	))
+}
+
+// NewGraphQLPlayground serves Apollo Sandbox pointed at endpoint, with
+// cookies included so it can use the session.
+func NewGraphQLPlayground(title, endpoint string) http.Handler {
+	return playground.ApolloSandboxHandler(title, endpoint,
+		playground.WithApolloSandboxInitialStateIncludeCookies(true))
 }
 {{- if .Features.Subscriptions}}
 
@@ -66,9 +68,9 @@ func (s *Server) mountGraphQLRoutes(r chi.Router) {
 // every non-empty Upgrade as a WebSocket handshake and the WebSocket library
 // accepts "websocket" anywhere in a comma-separated list.
 // The WebSocket library re-checks the origin by host only, as a second layer.
-func (s *Server) restrictWebSocketOrigin(next http.Handler) http.Handler {
+func restrictWebSocketOrigin(next http.Handler, allowedOrigins []string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if len(r.Header.Values("Upgrade")) > 0 && !slices.Contains(s.cfg.HTTP.AllowedOrigins, r.Header.Get("Origin")) {
+		if len(r.Header.Values("Upgrade")) > 0 && !slices.Contains(allowedOrigins, r.Header.Get("Origin")) {
 			http.Error(w, "origin not allowed", http.StatusForbidden)
 			return
 		}

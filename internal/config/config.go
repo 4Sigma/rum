@@ -50,12 +50,13 @@ type ScaffoldConfig struct {
 	Backend       *BackendConfig       `yaml:"backend,omitempty"`
 	DockerCompose *DockerComposeConfig `yaml:"docker_compose,omitempty"`
 	Enabled       bool                 `yaml:"enabled"`
-	TemplateDir   string               `yaml:"template_dir"`
-	OutputDir     string               `yaml:"output_dir"`
-	Force         bool                 `yaml:"force"`
-	Variables     map[string]string    `yaml:"variables"`
-	OneTimeFiles  []string             `yaml:"one_time_files,omitempty"` // Files to generate only once
-	Features      *FeaturesConfig      `yaml:"features,omitempty"`
+	// TemplateDir overrides the embedded templates (template development).
+	TemplateDir string `yaml:"template_dir,omitempty"`
+	// OutputDir is the project root; a relative path is resolved against the
+	// directory of the config file by the CLI.
+	OutputDir string            `yaml:"output_dir"`
+	Variables map[string]string `yaml:"variables"`
+	Features  *FeaturesConfig   `yaml:"features,omitempty"`
 }
 
 // Auth methods accepted under features.auth.

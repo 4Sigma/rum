@@ -20,16 +20,14 @@ import (
 	"{{.Module}}/internal/apps/web"
 )
 
-var serveCmd = &cobra.Command{
-	Use:   "serve",
-	Short: "Start the HTTP server",
-	RunE: func(cmd *cobra.Command, _ []string) error {
-		return serve(cmd.Context())
-	},
-}
-
-func init() {
-	rootCmd.AddCommand(serveCmd)
+func newServeCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "serve",
+		Short: "Start the HTTP server",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return serve(cmd.Context())
+		},
+	}
 }
 
 func serve(ctx context.Context) error {

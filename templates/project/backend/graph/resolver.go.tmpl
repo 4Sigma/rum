@@ -1,5 +1,5 @@
 {{- if .Features.GraphQL -}}
-//go:generate go tool gqlgen generate
+//go:generate go run github.com/99designs/gqlgen@v0.17.98 generate
 
 package graph
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -12,20 +13,22 @@ import (
 	"{{.Module}}/internal/repository/postgresql/migration"
 )
 
-var migrateCmd = &cobra.Command{
-	Use:   "migrate",
-	Short: "Manage database migrations",
-}
-
-func init() {
+// newMigrateCmd takes the DSN lazily: the config is only loaded once the root
+// command runs. Progress goes through slog.Default, which the root command
+// points at the configured logger.
+func newMigrateCmd(dsn func() string) *cobra.Command {
+	migrateCmd := &cobra.Command{
+		Use:   "migrate",
+		Short: "Manage database migrations",
+	}
 	migrateCmd.AddCommand(
 		&cobra.Command{
 			Use:   "up",
 			Short: "Apply all pending migrations",
-			RunE: migrateRun(func(ctx context.Context, p *goose.Provider) error {
+			RunE: migrateRun(dsn, func(ctx context.Context, p *goose.Provider) error {
 				results, err := p.Up(ctx)
 				for _, r := range results {
-					logger.Info("migration applied", "migration", r.Source.Path, "duration", r.Duration)
+					slog.Info("migration applied", "migration", r.Source.Path, "duration", r.Duration)
 				}
 				return err
 			}),
@@ -33,10 +36,10 @@ func init() {
 		&cobra.Command{
 			Use:   "down",
 			Short: "Roll back the last applied migration",
-			RunE: migrateRun(func(ctx context.Context, p *goose.Provider) error {
+			RunE: migrateRun(dsn, func(ctx context.Context, p *goose.Provider) error {
 				r, err := p.Down(ctx)
 				if r != nil {
-					logger.Info("migration rolled back", "migration", r.Source.Path, "duration", r.Duration)
+					slog.Info("migration rolled back", "migration", r.Source.Path, "duration", r.Duration)
 				}
 				return err
 			}),
@@ -44,7 +47,7 @@ func init() {
 		&cobra.Command{
 			Use:   "status",
 			Short: "Show which migrations are applied",
-			RunE: migrateRun(func(ctx context.Context, p *goose.Provider) error {
+			RunE: migrateRun(dsn, func(ctx context.Context, p *goose.Provider) error {
 				statuses, err := p.Status(ctx)
 				for _, s := range statuses {
 					fmt.Printf("%-8s %s\n", s.State, s.Source.Path)
@@ -53,12 +56,12 @@ func init() {
 			}),
 		},
 	)
-	rootCmd.AddCommand(migrateCmd)
+	return migrateCmd
 }
 
-func migrateRun(fn func(context.Context, *goose.Provider) error) func(*cobra.Command, []string) error {
+func migrateRun(dsn func() string, fn func(context.Context, *goose.Provider) error) func(*cobra.Command, []string) error {
 	return func(cmd *cobra.Command, _ []string) error {
-		conn, err := sql.Open("pgx", cfg.DB.DSN())
+		conn, err := sql.Open("pgx", dsn())
 		if err != nil {
 			return fmt.Errorf("opening database: %w", err)
 		}

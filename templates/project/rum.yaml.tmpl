@@ -1,0 +1,24 @@
+# Run `rum scaffold` in this directory to bring the *_gen.go files up to date,
+# e.g. after changing the features below. Files that do not end in _gen.go are
+# yours and are never rewritten. Secrets (DBPassword, ...) live in backend/.env,
+# not here.
+scaffold:
+  enabled: true
+  output_dir: .
+  backend:
+    GoVersion: {{printf "%q" .GoVersion}}
+    AlpineVersion: {{printf "%q" .AlpineVersion}}
+  docker_compose:
+    PostgreSQLVersion: {{printf "%q" .PostgreSQLVersion}}
+  features:
+    graphql: {{.Features.GraphQL}}
+    subscriptions: {{.Features.Subscriptions}}
+    auth: [{{if .Features.Session}}session{{end}}{{if and .Features.Session .Features.APIKey}}, {{end}}{{if .Features.APIKey}}apikey{{end}}]
+  variables:
+    Module: {{printf "%q" .Module}}
+    AppName: {{printf "%q" .AppName}}
+    AppDescription: {{printf "%q" .AppDescription}}
+    AppLongDescription: {{printf "%q" .AppLongDescription}}
+    License: {{printf "%q" .License}}
+    DBUser: {{printf "%q" .DBUser}}
+    DBName: {{printf "%q" .DBName}}

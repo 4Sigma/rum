@@ -1,10 +1,6 @@
 module {{.Module}}
 
 go {{.GoVersion}}
-{{- if .Features.GraphQL}}
-
-tool github.com/99designs/gqlgen
-{{- end}}
 
 require (
 	github.com/go-chi/chi/v5 v5.5.0

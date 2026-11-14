@@ -91,7 +91,7 @@ var userAPIKeyCmd = &cobra.Command{
 }
 {{- end}}
 
-func init() {
+func newUserCmd() *cobra.Command {
 	userCmd.PersistentFlags().StringVar(&userEmail, "email", "", "user email")
 	_ = userCmd.MarkPersistentFlagRequired("email")
 	userCmd.AddCommand(userCreateCmd)
@@ -101,7 +101,7 @@ func init() {
 	_ = userAPIKeyCmd.MarkFlagRequired("name")
 	userCmd.AddCommand(userAPIKeyCmd)
 {{- end}}
-	rootCmd.AddCommand(userCmd)
+	return userCmd
 }
 
 // readNewPassword prompts twice on a terminal. Without one (scripts, CI) it
