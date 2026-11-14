@@ -17,7 +17,7 @@
 - Authorization policies in `internal/authzpolicy`
 {{- end}}
 {{- if .Features.GraphQL}}
-- GraphQL with gqlgen at `/api/graphql`, playground at `/api/playground`{{if .Features.Auth}} (both require authentication: log in first){{end}}
+- GraphQL with gqlgen at `/api/graphql`, playground at `/api/playground`{{if .Features.Auth}} (the playground page is public; queries need a session or an `Authorization: Bearer <api key>` header, which you can set in the playground){{end}}
 {{- end}}
 {{- if .Features.Subscriptions}}
 - GraphQL subscriptions over WebSocket, authenticated with the session cookie

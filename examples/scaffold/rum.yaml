@@ -22,6 +22,5 @@ scaffold:
     AppLongDescription: "A comprehensive example application built with Go, featuring clean architecture, PostgreSQL, and RESTful APIs"
     License: "MIT License"
     DBUser: "example_app_rum"
-    DBPassword: "example_password"
     DBName: "example_app"
     JWTSecret: "your-secret-key-change-this-in-production"

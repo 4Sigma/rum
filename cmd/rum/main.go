@@ -72,7 +72,6 @@ Example rum.yaml scaffold configuration:
       Module: "github.com/user/myapp"
       AppName: "myapp"
       DBUser: "postgres"
-      DBPassword: "password"
       DBName: "mydb"
 `,
 	RunE: runScaffold,
@@ -192,7 +191,6 @@ scaffold:
     AppLongDescription: ""
     License: "MIT"
     DBUser: "myapp"
-    DBPassword: "change-me"   # only seeds backend/.env on the first scaffold
     DBName: "myapp"
 `
 

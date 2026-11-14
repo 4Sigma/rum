@@ -2,6 +2,7 @@ package generator
 
 import (
 	"bytes"
+	"crypto/rand"
 	"fmt"
 	"go/format"
 	"io/fs"
@@ -226,6 +227,12 @@ func (g *ScaffoldGenerator) buildTemplateData() *TemplateData {
 		if v, ok := g.config.Variables["JWTSecret"]; ok {
 			data.JWTSecret = v
 		}
+	}
+	// Only one-time files (.env, compose, init SQL) use it, all rendered in the
+	// same first run, so a fresh random value keeps them consistent and keeps
+	// the secret out of rum.yaml.
+	if data.DBPassword == "" {
+		data.DBPassword = rand.Text()
 	}
 
 	// Override with backend config if present

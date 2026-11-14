@@ -122,6 +122,12 @@ func (s *Server) mountPublicRoutes(r chi.Router) {
 	r.With(loginLimiter.Middleware(nil)).Post("/auth/login", sessionAuth.Login)
 	r.Post("/auth/logout", sessionAuth.Logout)
 {{- end}}
+{{- if .Features.GraphQL}}
+	// The playground is static HTML: public so a browser can open it, while
+	// queries to /graphql{{if .Features.Auth}} still need a session cookie or an
+	// "Authorization: Bearer <api key>" header (set it in the playground){{end}}.
+	r.Handle("/playground", NewGraphQLPlayground("{{.AppName}} GraphQL", "/api/graphql"))
+{{- end}}
 {{- if and .Features.GraphQL (not .Features.Auth)}}
 	s.mountGraphQLRoutes(r)
 {{- end}}
@@ -152,13 +158,12 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 {{- end}}
 {{- if .Features.GraphQL}}
 
-// mountGraphQLRoutes serves the API and its playground. It is mounted by the
-// caller: inside the authenticated group when authentication is enabled.
+// mountGraphQLRoutes serves the API. It is mounted by the caller: inside the
+// authenticated group when authentication is enabled.
 func (s *Server) mountGraphQLRoutes(r chi.Router) {
 	schema := graph.NewExecutableSchema(graph.Config{
 		Resolvers: graph.NewResolver(s.logger{{if .Features.Auth}}, s.authz{{end}}),
 	})
 	r.Handle("/graphql", NewGraphQLHandler(schema, s.logger, s.cfg.HTTP.AllowedOrigins))
-	r.Handle("/playground", NewGraphQLPlayground("{{.AppName}} GraphQL", "/api/graphql"))
 }
 {{- end}}

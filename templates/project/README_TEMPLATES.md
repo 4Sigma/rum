@@ -11,7 +11,7 @@ The templates use Go's text/template syntax. Available variables:
 - `{{.AppDescription}}` - Short description
 - `{{.AppLongDescription}}` - Long description
 - `{{.DBUser}}` - Database user
-- `{{.DBPassword}}` - Database password
+- `{{.DBPassword}}` - Database password (random when unset; written only to one-time files like `.env`)
 - `{{.DBName}}` - Database name
 - `{{.JWTSecret}}` - JWT secret key
 - `{{.License}}` - License type
@@ -75,7 +75,6 @@ scaffold:
     AppDescription: "My awesome application"
     AppLongDescription: "A comprehensive application built with Go"
     DBUser: "myuser"
-    DBPassword: "mypassword"
     DBName: "mydb"
     JWTSecret: "your-secret-key"
     License: "MIT"
