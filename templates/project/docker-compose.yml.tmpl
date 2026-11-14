@@ -113,7 +113,7 @@ services:
 
   # TRAEFIK REVERSE PROXY
   reverse-proxy:
-    image: traefik:v3.3
+    image: traefik:v3  # v3.3 is too old for Docker 29 API
     container_name: "{{ .AppName }}-traefik"
     command:
       - --api.insecure=true
