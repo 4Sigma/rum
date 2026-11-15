@@ -4,12 +4,17 @@ ENV GOCACHE=/tmp/.cache
 RUN    go install github.com/air-verse/air@v1.67.4          \
     && go install github.com/go-delve/delve/cmd/dlv@v1.27.2
 
+# The container runs as 1000:1000 (see docker-compose.yml) so that files air
+# writes to the bind-mounted backend/ belong to the host user. /tmp/.cache backs
+# the golang-build-cache volume, which inherits the image directory's owner.
+RUN mkdir -p /app/tmp /tmp/.cache /go/pkg \
+    && chown -R 1000:1000 /app /tmp/.cache /go/pkg
+
 WORKDIR /app
-RUN mkdir -p /app/tmp
-RUN mkdir -p /storage/MEDIA
+USER 1000:1000
 
 # go.sum* : a fresh scaffold has no go.sum until the first `go mod tidy`.
-COPY go.mod go.sum* ./
+COPY --chown=1000:1000 go.mod go.sum* ./
 RUN go mod download
 
 CMD ["air", "-c", ".air.toml"]

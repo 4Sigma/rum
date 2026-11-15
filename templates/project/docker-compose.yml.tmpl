@@ -35,11 +35,14 @@ services:
     build:
       dockerfile: Dockerfile.dev
       context: ./backend/
-    pull_policy: always
+    # Not root: air would otherwise create backend/tmp as root on the bind mount.
+    user: "1000:1000"
     env_file:
       - ./backend/.env
-    # Containers reach each other by service name, not localhost.
+    # Containers reach each other by service name, not localhost. The same .env
+    # serves `go run` on the host, so what the container depends on is pinned here.
     environment:
+      - {{ .EnvPrefix }}_HTTP_ADDRESS=:8080  # the Traefik port label below
       - {{ .EnvPrefix }}_DB_HOST=db
       # Traefik is the one proxy in front of the backend; see HTTPConfig.TrustedProxies.
       - {{ .EnvPrefix }}_HTTP_TRUSTED_PROXIES=1
@@ -47,8 +50,7 @@ services:
       - {{ .EnvPrefix }}_REDIS_ADDRESS=redis:6379
 {{- end}}
       - {{ .EnvPrefix }}_MAIL_HOST=mailpit
-      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
-      - OTEL_EXPORTER_OTLP_HEADERS=${OTEL_EXPORTER_OTLP_HEADERS:-}
+      - {{ .EnvPrefix }}_MAIL_PORT=1025
     ports:
       - 2345:2345  # Delve debugger
     networks:
@@ -56,7 +58,6 @@ services:
     volumes:
       - ./backend:/app
       - golang-build-cache:/tmp/.cache
-      - media-storage:/storage/MEDIA
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.backend.priority=15"
@@ -136,8 +137,6 @@ volumes:
     driver: local
 {{- end}}
   golang-build-cache:
-    driver: local
-  media-storage:
     driver: local
 
 networks:

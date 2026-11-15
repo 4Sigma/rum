@@ -10,32 +10,16 @@ RUN go mod download
 
 COPY . .
 
-RUN go build -o rum-server -ldflags="-s -w" main.go
+RUN go build -o rum-server -ldflags="-s -w" .
 
 FROM alpine:{{.AlpineVersion}} AS runtime
 
-ENV HOME=/home/rum
-ENV USER=rum
-ENV UID=1000
-ENV GID=1000
-ENV PATH=$PATH:/usr/local/bin
-
-RUN apk add --no-cache bash
 COPY --from=build /app/rum-server /usr/local/bin/rum-server
-RUN apk add --no-cache bash sudo bash-completion                                                         \
-    && addgroup -g "$GID" -S "$USER"                                                                     \
-    && adduser                                                                                           \
-    --disabled-password                                                                                  \
-    --gecos ""                                                                                           \
-    --home "$HOME"                                                                                       \
-    --ingroup "$USER"                                                                                    \
-    --no-create-home                                                                                     \
-    --uid "$UID" "$USER"                                                                                 \
-    && echo "$USER ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/$USER                                       \
-    && chmod 0440 /etc/sudoers.d/$USER
+RUN addgroup -g 1000 -S rum \
+    && adduser -S -u 1000 -G rum -h /home/rum -H rum
 
-USER $USER
-WORKDIR $HOME
+USER rum
+WORKDIR /home/rum
 
 EXPOSE 8080
 CMD ["rum-server", "serve"]

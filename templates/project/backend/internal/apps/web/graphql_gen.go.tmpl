@@ -30,7 +30,7 @@ import (
 // NewGraphQLHandler serves the API for the given schema. Mount it where you
 // want it protected: inside the authenticated group when authentication is
 // enabled. allowedOrigins are the browser origins that may open a WebSocket
-// (subscriptions); it is unused without them.
+// (subscriptions) besides the server's own; it is unused without them.
 func NewGraphQLHandler(es graphql.ExecutableSchema, logger *slog.Logger, allowedOrigins []string) http.Handler {
 	srv := handler.New(es)
 	srv.AddTransport(transport.Options{})
@@ -63,22 +63,36 @@ func NewGraphQLPlayground(title, endpoint string) http.Handler {
 }
 {{- if .Features.Subscriptions}}
 
-// restrictWebSocketOrigin only lets the configured origins open a WebSocket.
+// restrictWebSocketOrigin only lets the configured origins, and the server's
+// own origin, open a WebSocket.
 // The session cookie rides along on the handshake, so without this check any
 // site could hijack a logged-in visitor's connection (CORS does not cover
 // WebSockets). Browsers always send Origin; a missing one is refused too.
 // Any Upgrade header triggers the check, not just "websocket": gqlgen treats
 // every non-empty Upgrade as a WebSocket handshake and the WebSocket library
 // accepts "websocket" anywhere in a comma-separated list.
-// The WebSocket library re-checks the origin by host only, as a second layer.
+// The WebSocket library re-checks the origin by host only, as a second layer;
+// it also accepts the request host, so it agrees with sameOrigin.
 func restrictWebSocketOrigin(next http.Handler, allowedOrigins []string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if len(r.Header.Values("Upgrade")) > 0 && !slices.Contains(allowedOrigins, r.Header.Get("Origin")) {
+		if len(r.Header.Values("Upgrade")) > 0 && !slices.Contains(allowedOrigins, r.Header.Get("Origin")) && !sameOrigin(r) {
 			http.Error(w, "origin not allowed", http.StatusForbidden)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// sameOrigin lets the playground served by this very server open a WebSocket
+// without listing it in allowedOrigins. Browsers set Origin themselves (page
+// scripts cannot forge it) and Host from the URL being requested, so equal
+// host:port means the page came from the host it is connecting back to. The
+// scheme is ignored: one host:port serves one scheme. Matching the host also
+// keeps the cookie sound: it is scoped to the host, so a page on any other
+// host (DNS rebinding included) cannot present this server's session.
+func sameOrigin(r *http.Request) bool {
+	u, err := url.Parse(r.Header.Get("Origin"))
+	return err == nil && u.Host != "" && u.Host == r.Host
 }
 
 // DefaultWebSocketRecheckInterval bounds how long a subscription outlives the

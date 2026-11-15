@@ -53,6 +53,7 @@ type Server struct {
 {{- end}}
 {{- if .Features.Session}}
 	sessions *scs.SessionManager
+	redis    *redis.Client
 {{- end}}
 }
 
@@ -63,6 +64,7 @@ func NewHandler(d Deps) (http.Handler, error) {
 	s.authz = authzpolicy.NewEngine(d.Logger)
 {{- end}}
 {{- if .Features.Session}}
+	s.redis = d.Redis
 	s.sessions = session.NewSessionManager(goredisstore.New(d.Redis))
 {{- end}}
 	return s.router()
@@ -79,7 +81,7 @@ func (s *Server) router() (http.Handler, error) {
 	r.Use(trustedProxyIP(s.cfg.HTTP.TrustedProxies))
 	r.Use(httpx.Health(
 		httpx.Probe{Path: httpx.LivenessPath},
-		httpx.Probe{Path: httpx.ReadinessPath, Check: s.pingDB},
+		httpx.Probe{Path: httpx.ReadinessPath, Check: s.ready},
 	))
 	r.Use(httpx.RequestLogger(s.logger))
 	r.Use(middleware.NoCache)
@@ -109,9 +111,15 @@ func (s *Server) router() (http.Handler, error) {
 	return r, nil
 }
 
-func (s *Server) pingDB(ctx context.Context) error {
+func (s *Server) ready(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
+{{- if .Features.Session}}
+	// Without Redis every session lookup fails: the instance is not ready.
+	if err := s.redis.Ping(ctx).Err(); err != nil {
+		return err
+	}
+{{- end}}
 	return s.pool.Ping(ctx)
 }
 

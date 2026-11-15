@@ -1,9 +1,0 @@
-CREATE USER {{ .DBUser }}_rum with
-NOSUPERUSER
-CREATEDB
-NOCREATEROLE
-LOGIN
-encrypted password '{{ .DBPassword }}';
-
-CREATE DATABASE {{ .AppName }};
-ALTER DATABASE {{ .AppName }} OWNER TO {{ .DBUser }}_rum;
