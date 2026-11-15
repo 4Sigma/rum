@@ -1,11 +1,34 @@
 package web
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/netip"
 	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+{{- if .Features.Session}}
+	"github.com/redis/go-redis/v9"
+{{- end}}
 )
+
+// ReadinessCheck is the check behind the readiness probe: it fails while a
+// dependency the instance cannot serve without is unreachable.
+func ReadinessCheck(pool *pgxpool.Pool{{if .Features.Session}}, rdb *redis.Client{{end}}) func(context.Context) error {
+	return func(ctx context.Context) error {
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+{{- if .Features.Session}}
+		// Without Redis every session lookup fails: the instance is not ready.
+		if err := rdb.Ping(ctx).Err(); err != nil {
+			return err
+		}
+{{- end}}
+		return pool.Ping(ctx)
+	}
+}
 
 // trustedProxyIP sets RemoteAddr to the client IP seen by the outermost
 // trusted proxy, so rate limiting keys on it. Each proxy appends the address it

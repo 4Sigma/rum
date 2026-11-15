@@ -1,6 +1,8 @@
 package generator
 
 import (
+	"github.com/4Sigma/rum/templates"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -192,4 +194,67 @@ func TestBuildTemplateDataFeatures(t *testing.T) {
 	if data.EnvPrefix != "MY_APP" {
 		t.Errorf("EnvPrefix = %q, want MY_APP", data.EnvPrefix)
 	}
+}
+
+func TestHeaderOwnedAndDiff(t *testing.T) {
+	tmplDir := writeTemplates(t, map[string]string{
+		"owned.yml.tmpl":    "# " + ownedMarker + "\nv: 1\n",
+		"user.txt.tmpl":     "user v1\n",
+		"extra.txt.tmpl":    "extra\n",
+		"backend/.env.tmpl": "{{.EnvPrefix}}_DB_PASSWORD={{.DBPassword}}\n",
+	})
+	out := t.TempDir()
+	cfg := &config.ScaffoldConfig{TemplateDir: tmplDir, OutputDir: out, Variables: map[string]string{"AppName": "demo"}}
+	gen := NewScaffoldGenerator(cfg)
+	if _, err := gen.Generate(); err != nil {
+		t.Fatal(err)
+	}
+	// Unset DBPassword must not make a re-run differ.
+	if res, _ := gen.Generate(); len(res.Created)+len(res.Updated)+len(res.Deleted) != 0 {
+		t.Fatalf("re-run not idempotent: %+v", res)
+	}
+
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(out, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("owned.yml", "# "+ownedMarker+"\nv: tampered\n")
+	write("user.txt", "user edit\n")
+	if err := os.Remove(filepath.Join(out, "extra.txt")); err != nil {
+		t.Fatal(err)
+	}
+
+	d, err := gen.Diff()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(d.Dir)
+	if !slices.Equal(d.Changed, []string{"user.txt"}) || !slices.Equal(d.Missing, []string{"extra.txt"}) {
+		t.Errorf("diff = %+v", d)
+	}
+	if b, _ := os.ReadFile(filepath.Join(out, "user.txt")); string(b) != "user edit\n" {
+		t.Errorf("diff wrote into the project: %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(out, "extra.txt")); !os.IsNotExist(err) {
+		t.Error("diff created a missing file in the project")
+	}
+
+	res, err := gen.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(res.Updated, []string{"owned.yml"}) || !slices.Equal(res.Created, []string{"extra.txt"}) {
+		t.Errorf("generate after tamper: %+v", res)
+	}
+}
+
+func TestNoOverrideFileGenerated(t *testing.T) {
+	fs.WalkDir(templates.FS, "project", func(p string, d fs.DirEntry, err error) error {
+		if strings.Contains(p, "docker-compose.override") {
+			t.Errorf("template %s would create the user's compose override", p)
+		}
+		return nil
+	})
 }

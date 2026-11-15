@@ -7,8 +7,10 @@ from the start, and `go build ./... && go vet ./...` pass.
 
 Why edits are needed: `rum scaffold` writes the new `*_gen.go` files and the
 new one-time files (store adapters, migrations, `auth.go`, `graph/`, ...), but
-never touches files that already exist: `server.go`, `serve.go`, `root.go`,
-`go.mod`, `docker-compose.yml`, ... The router mounts the generated handlers,
+never touches one-time files that already exist: `server.go`, `serve.go`,
+`root.go`, `go.mod`, ... (`rum scaffold --diff` lists how they differ from the
+current templates). Dev infrastructure (`docker-compose.yml`, `Dockerfile.dev`,
+`.air.toml`) is rum-owned and updated for you. The router mounts the generated handlers,
 so the wiring is yours.
 
 ## Procedure
@@ -118,35 +120,7 @@ and (session) `web/auth_gen.go`.
 
 ### Session (needs Redis)
 
-- `docker-compose.yml`: add the `redis` service and volume, make `backend`
-  depend on it and give it the container address. Copy them from a fresh
-  scaffold or from here:
-
-  ```yaml
-  # backend:
-  depends_on:
-    redis:
-      condition: service_started
-  environment:
-    - APP_REDIS_ADDRESS=redis:6379     # <ENV_PREFIX>_REDIS_ADDRESS
-
-  # services:
-  redis:
-    image: "redis:alpine"
-    container_name: "<app>-redis"
-    volumes:
-      - redis-data:/data
-    networks:
-      - <app>
-    ports:
-      - 6379:6379
-
-  # volumes:
-  redis-data:
-    driver: local
-  ```
-
-  Without Docker, the default `localhost:6379` is used.
+- `docker-compose.yml` needs no edit: it is rum-owned, so `rum scaffold` already added the `redis` service. Without Docker, the default `localhost:6379` is used.
 - `cmd/serve.go`: create the client and pass it in.
 
   ```go

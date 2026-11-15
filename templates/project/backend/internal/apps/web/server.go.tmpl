@@ -4,10 +4,11 @@
 package web
 
 import (
-	"context"
 	"log/slog"
 	"net/http"
+{{- if .Features.Session}}
 	"time"
+{{- end}}
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -81,7 +82,7 @@ func (s *Server) router() (http.Handler, error) {
 	r.Use(trustedProxyIP(s.cfg.HTTP.TrustedProxies))
 	r.Use(httpx.Health(
 		httpx.Probe{Path: httpx.LivenessPath},
-		httpx.Probe{Path: httpx.ReadinessPath, Check: s.ready},
+		httpx.Probe{Path: httpx.ReadinessPath, Check: ReadinessCheck(s.pool{{if .Features.Session}}, s.redis{{end}})},
 	))
 	r.Use(httpx.RequestLogger(s.logger))
 	r.Use(middleware.NoCache)
@@ -109,18 +110,6 @@ func (s *Server) router() (http.Handler, error) {
 {{- end}}
 	})
 	return r, nil
-}
-
-func (s *Server) ready(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-{{- if .Features.Session}}
-	// Without Redis every session lookup fails: the instance is not ready.
-	if err := s.redis.Ping(ctx).Err(); err != nil {
-		return err
-	}
-{{- end}}
-	return s.pool.Ping(ctx)
 }
 
 func (s *Server) mountPublicRoutes(r chi.Router) {
