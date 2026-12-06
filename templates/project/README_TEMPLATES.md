@@ -32,8 +32,7 @@ myapp/
 │   │   └── config.go        # Configuration management
 │   ├── domain/
 │   │   ├── user.go          # User domain model
-│   │   ├── auth_context.go  # Authentication context
-│   │   └── pagination.go    # Pagination utilities
+│   │   └── auth_context.go  # Authentication context
 │   ├── http/
 │   │   ├── controller/
 │   │   │   └── base.go      # Base controller
