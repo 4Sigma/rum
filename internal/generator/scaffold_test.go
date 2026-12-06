@@ -197,14 +197,24 @@ func TestBuildTemplateDataFeatures(t *testing.T) {
 }
 
 func TestHeaderOwnedAndDiff(t *testing.T) {
+	header := "# " + ownedMarker + "\n"
+	rendered := header + "v: 1\n"
+	conditional := "{{if .Features.GraphQL}}" + rendered + "{{end}}"
 	tmplDir := writeTemplates(t, map[string]string{
-		"owned.yml.tmpl":    "# " + ownedMarker + "\nv: 1\n",
+		"owned.yml.tmpl":    conditional,
+		"taken.yml.tmpl":    conditional,
+		"missing.yml.tmpl":  rendered,
 		"user.txt.tmpl":     "user v1\n",
 		"extra.txt.tmpl":    "extra\n",
 		"backend/.env.tmpl": "{{.EnvPrefix}}_DB_PASSWORD={{.DBPassword}}\n",
 	})
 	out := t.TempDir()
-	cfg := &config.ScaffoldConfig{TemplateDir: tmplDir, OutputDir: out, Variables: map[string]string{"AppName": "demo"}}
+	cfg := &config.ScaffoldConfig{
+		TemplateDir: tmplDir,
+		OutputDir:   out,
+		Variables:   map[string]string{"AppName": "demo"},
+		Features:    &config.FeaturesConfig{GraphQL: true},
+	}
 	gen := NewScaffoldGenerator(cfg)
 	if _, err := gen.Generate(); err != nil {
 		t.Fatal(err)
@@ -220,10 +230,14 @@ func TestHeaderOwnedAndDiff(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("owned.yml", "# "+ownedMarker+"\nv: tampered\n")
+	taken := "v: custom\n"
+	write("owned.yml", header+"v: tampered\n")
+	write("taken.yml", taken)
 	write("user.txt", "user edit\n")
-	if err := os.Remove(filepath.Join(out, "extra.txt")); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"extra.txt", "missing.yml"} {
+		if err := os.Remove(filepath.Join(out, name)); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	d, err := gen.Diff()
@@ -231,7 +245,7 @@ func TestHeaderOwnedAndDiff(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(d.Dir)
-	if !slices.Equal(d.Changed, []string{"user.txt"}) || !slices.Equal(d.Missing, []string{"extra.txt"}) {
+	if !slices.Equal(d.Changed, []string{"taken.yml", "user.txt"}) || !slices.Equal(d.Missing, []string{"extra.txt"}) {
 		t.Errorf("diff = %+v", d)
 	}
 	if b, _ := os.ReadFile(filepath.Join(out, "user.txt")); string(b) != "user edit\n" {
@@ -245,8 +259,31 @@ func TestHeaderOwnedAndDiff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(res.Updated, []string{"owned.yml"}) || !slices.Equal(res.Created, []string{"extra.txt"}) {
+	if !slices.Equal(res.Updated, []string{"owned.yml"}) || !slices.Equal(res.Created, []string{"extra.txt", "missing.yml"}) || res.Unchanged != 3 {
 		t.Errorf("generate after tamper: %+v", res)
+	}
+	for _, tt := range []struct{ name, want string }{
+		{"owned.yml", rendered},
+		{"taken.yml", taken},
+	} {
+		if b, err := os.ReadFile(filepath.Join(out, tt.name)); err != nil || string(b) != tt.want {
+			t.Errorf("%s = %q, err = %v, want %q", tt.name, b, err, tt.want)
+		}
+	}
+
+	cfg.Features = nil
+	res, err = gen.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(res.Deleted, []string{"owned.yml"}) || res.Unchanged != 5 {
+		t.Errorf("feature off: %+v", res)
+	}
+	if _, err := os.Stat(filepath.Join(out, "owned.yml")); !os.IsNotExist(err) {
+		t.Errorf("owned.yml should be deleted, stat error = %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(out, "taken.yml")); err != nil || string(b) != taken {
+		t.Errorf("taken.yml after disabling feature = %q, err = %v, want %q", b, err, taken)
 	}
 }
 
