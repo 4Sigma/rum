@@ -255,12 +255,27 @@ rimuovere, la paginazione sta nel lato lettura (`internal/service`).
 
 **Non fa:** rum non scrive le query paginate né sceglie i campi ordinabili: sono annotazioni nell'SQL dell'app.
 
-## Rischi / da verificare prima di tutto (spike)
+## Esito dello spike (2026-12-07)
 
-- Che il passaggio 2 accetti un `.sql` generato senza attriti e che `paginate_gen.go` possa vivere nel package
-  generato da sqlc.
-- Che sqlc tipizzi i parametri con cast nella tupla e che la subquery avvolta usi l'indice (`EXPLAIN`).
-- Ricostruzione di `sqlc.arg(...)` dal testo con `$n`.
+Verificato con sqlc v1.30.0, Postgres 18.7, plugin process in Go:
+
+- Il plugin riceve `Query.text` con i parametri già riscritti in `$n` e `SELECT *` espanso; i commenti (incluso
+  `paginate: …`) arrivano; le colonne hanno tipo e tabella. Le serial arrivano come `bigserial`: il cast va
+  mappato al tipo sottostante (`bigint`).
+- Il passaggio 2 accetta la subquery avvolta e tipizza tutto: `AfterPrice pgtype.Numeric`, `AfterID int64`,
+  `Skip`/`FetchLimit int32`; con `SELECT *` di una tabella restituisce il modello (`[]Product`).
+- I file del plugin (`paginate_gen.sql`, `paginate_gen.go`) sopravvivono al passaggio 2 identici e
+  `go build` passa con `paginate_gen.go` nello stesso package.
+- **Indice: confermato.** 200k righe, indice `(shop_id, price, id)`: la variante avvolta produce lo stesso piano
+  della query scritta a mano, `Index Scan` con `Index Cond: shop_id = 5 AND ROW(price, id) > ROW(…)`, nessun nodo
+  Sort, 0,3 ms.
+- Ricostruzione dei nomi da `$n`: funziona via `Query.params`, ma servono due regole:
+  - un nome univoco per ogni numero di parametro (`shop_id = $1 OR shop_id = $2` riceve due volte `shop_id`:
+    il secondo diventa `shop_id_2`); parametri senza nome → `arg_<n>`; `sqlc.narg` va preservato;
+  - i parametri del cursore hanno un prefisso riservato (`page_after_price`, `page_fetch_limit`, …): se la query
+    base usa già quel prefisso il plugin dà errore.
+- Invocazione process: `cmd` deve essere un eseguibile (`go run` non funziona come cmd); irrilevante per gli
+  utenti, che usano il WASM.
 
 ## Lasciato al builder
 
