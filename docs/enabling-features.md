@@ -18,10 +18,12 @@ so the wiring is yours.
 1. Edit `rum.yaml` in the project root (`graphql`, `subscriptions`, `auth`;
    `subscriptions` needs `graphql` and `session`).
 2. `rum scaffold` from the project root. Read the `created` list.
+   If a migration number is already in use, rum reports the file as `skipped`.
+   Use `rum scaffold --diff` to see the template and write the migration at the next free number.
 3. Apply the edits for your feature below (paths relative to `backend/`).
 4. `go mod tidy -e && go generate ./... && go mod tidy && go build ./... && go vet ./...`
    (`go.mod` needs no manual edit: tidy adds the new modules).
-5. Run `docker compose run --rm --build migrate` if the feature created migrations.
+5. Run `docker compose run --rm --build migrate` if the feature added migrations.
 
 To enable several features, apply the sections in this order: GraphQL,
 authentication (session and/or API keys), subscriptions.

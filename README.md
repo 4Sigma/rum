@@ -74,6 +74,7 @@ rum decides ownership by file name and header:
   and CSRF middleware, the readiness check, the `test-email` command, and the
   infrastructure config sections. Put compose customizations in `docker-compose.override.yml`, which rum never creates or touches.
 - **Other scaffolded files are yours.** rum writes them once, if they are missing, and never touches them again. This covers the router (`server.go`), `main.go`, the production `Dockerfile`, `.env`, the root and serve commands, your config section, `AuthContext`, the authorization policies, and the resolvers. The users table, its migrations, its sqlc queries and its store are also yours: they are generated once as a working example, and the schema belongs to your app.
+  If a migration number is already in use, rum skips that migration and reports the conflict so you can write it at the next free number.
 
 Tool-generated files, such as sqlc's `*.sql.go`, gqlgen's `generated.go`, and plugin outputs, belong to their generators and should be regenerated instead of edited.
 
