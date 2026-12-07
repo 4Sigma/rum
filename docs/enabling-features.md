@@ -10,7 +10,7 @@ new one-time files (store adapters, migrations, `auth.go`, `graph/`, ...), but
 never touches one-time files that already exist: `server.go`, `serve.go`,
 `root.go`, `go.mod`, ... (`rum scaffold --diff` lists how they differ from the
 current templates). Dev infrastructure (`docker-compose.yml`, `Dockerfile.dev`,
-`.air.toml`) is rum-owned and updated for you. The router mounts the generated handlers,
+`Dockerfile.migrate`, `.air.toml`) is rum-owned and updated for you. The router mounts the generated handlers,
 so the wiring is yours.
 
 ## Procedure
@@ -21,7 +21,7 @@ so the wiring is yours.
 3. Apply the edits for your feature below (paths relative to `backend/`).
 4. `go mod tidy -e && go generate ./... && go mod tidy && go build ./... && go vet ./...`
    (`go.mod` needs no manual edit: tidy adds the new modules).
-5. `go run . migrate up` if the feature created migrations.
+5. Run `docker compose run --rm --build migrate` if the feature created migrations.
 
 To enable several features, apply the sections in this order: GraphQL,
 authentication (session and/or API keys), subscriptions.
@@ -212,7 +212,7 @@ and updates `config_gen.go` (`cfg.APIKey`). Three edits:
 
 3. `cmd/user.go`, in `newUserCmd`: `userCmd.AddCommand(newUserAPIKeyCmd())`.
 
-Run `go run . migrate up` afterwards.
+Run `docker compose run --rm --build migrate` afterwards.
 
 ## Subscriptions
 
@@ -230,3 +230,27 @@ h = EndWebSocketOnAuthLoss(h, DefaultWebSocketRecheckInterval, auth.Recheck(s.au
 `auth.Recheck` comes with the new one-time file `internal/auth/recheck.go`.
 The `Subscription` type and the `pings` example resolver in a fresh
 scaffold are demo code: add your own subscriptions to `graph/schema.graphqls`.
+
+## Upgrading a project generated with goose
+
+1. In `backend/internal/repository/postgresql/migration/`, rename each existing
+   migration from `00001_name.sql` to `001_name.sql` and so on, preserving
+   its migration number and your SQL. Remove each `-- +goose Up` marker and
+   replace each `-- +goose Down` marker with a blank line followed by
+   `---- create above / drop below ----`. Convert any other directives for
+   tern as needed. If tern reads an unconverted goose file, it will run the
+   Down SQL as part of the up migration. Convert the files before scaffolding
+   so rum sees the renamed files and leaves them in place.
+2. Remove the `newMigrateCmd` line from `backend/cmd/root.go` and delete
+   `backend/internal/repository/postgresql/migration/migration.go`.
+   Drop the goose requirement from `backend/go.mod` and run `go mod tidy`
+   after the next step.
+3. Run `rum scaffold` from the project root. It deletes `backend/cmd/migrate_gen.go`,
+   updates the Compose configuration, and writes `tern.conf` in the migration
+   directory if it is missing. Check that each migration number appears once,
+   especially if you customized any of the original filenames.
+4. Before running the `migrate` service, initialize tern's `schema_version`
+   table in each existing database to the number of already-applied migrations.
+   Verify that they form a contiguous sequence starting at 1 and that the database
+   schema matches that version. Start with a fresh database if you can discard
+   the existing data.
