@@ -7,7 +7,9 @@ import (
 	"go/format"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"text/template"
 	"unicode"
@@ -77,9 +79,10 @@ func hasMarker(content []byte) bool {
 	return bytes.Contains(first, []byte(ownedMarker))
 }
 
-// Result lists what a Generate run did, as paths relative to the output dir.
+// Result lists what a Generate run did. File paths are relative to the output dir.
 type Result struct {
 	Created, Updated, Deleted []string
+	Skipped                   []string // paths with the reason they were skipped
 	Unchanged                 int
 	// ProjectExisted is true when the output dir already held a project.
 	ProjectExisted bool
@@ -154,6 +157,16 @@ func (g *ScaffoldGenerator) processTemplate(templatePath string, data *TemplateD
 		if err := os.MkdirAll(filepath.Dir(outputPath), 0o755); err != nil {
 			return fmt.Errorf("creating directory for %s: %w", outputPath, err)
 		}
+		if !exists {
+			skip, err := migrationConflict(rel, filepath.Dir(outputPath))
+			if err != nil {
+				return err
+			}
+			if skip != "" {
+				res.Skipped = append(res.Skipped, skip)
+				return nil
+			}
+		}
 		if err := os.WriteFile(outputPath, content, 0o644); err != nil {
 			return fmt.Errorf("writing %s: %w", outputPath, err)
 		}
@@ -164,6 +177,36 @@ func (g *ScaffoldGenerator) processTemplate(templatePath string, data *TemplateD
 		}
 	}
 	return nil
+}
+
+const migrationDir = "backend/internal/repository/postgresql/migration"
+
+var migrationName = regexp.MustCompile(`^([0-9]+)_.*\.sql$`)
+
+func migrationConflict(rel, outputDir string) (string, error) {
+	if path.Dir(rel) != migrationDir {
+		return "", nil
+	}
+	match := migrationName.FindStringSubmatch(path.Base(rel))
+	if match == nil {
+		return "", nil
+	}
+	entries, err := os.ReadDir(outputDir)
+	if err != nil {
+		return "", fmt.Errorf("checking migration numbers in %s: %w", outputDir, err)
+	}
+	// Ignore zero padding when comparing migration numbers.
+	number := strings.TrimLeft(match[1], "0")
+	for _, entry := range entries {
+		if entry.IsDir() || entry.Name() == match[0] {
+			continue
+		}
+		existing := migrationName.FindStringSubmatch(entry.Name())
+		if existing != nil && strings.TrimLeft(existing[1], "0") == number {
+			return fmt.Sprintf("%s: migration number %s is already used by %s. Use the template from rum scaffold --diff to write the migration at the next free number.", rel, match[1], entry.Name()), nil
+		}
+	}
+	return "", nil
 }
 
 // render returns nil when the template produces nothing (feature off).

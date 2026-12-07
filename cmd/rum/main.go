@@ -175,7 +175,7 @@ func printResult(res *generator.Result, dir string) {
 	for _, group := range []struct {
 		label string
 		files []string
-	}{{"created", res.Created}, {"updated", res.Updated}, {"deleted", res.Deleted}} {
+	}{{"created", res.Created}, {"updated", res.Updated}, {"deleted", res.Deleted}, {"skipped", res.Skipped}} {
 		for _, f := range group.files {
 			fmt.Printf("%-8s %s\n", group.label, f)
 		}

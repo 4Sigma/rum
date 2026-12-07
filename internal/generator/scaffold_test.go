@@ -180,6 +180,43 @@ func TestEmbeddedTemplatesIdempotent(t *testing.T) {
 	}
 }
 
+func TestScaffoldSkipsConflictingMigrations(t *testing.T) {
+	cfg := &config.ScaffoldConfig{
+		OutputDir: t.TempDir(),
+		Variables: map[string]string{"Module": "example.com/app", "AppName": "app"},
+		Features:  &config.FeaturesConfig{Auth: []string{"session", "apikey"}},
+	}
+	dir := filepath.Join(cfg.OutputDir, migrationDir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"002_tenants.sql", "003_users.sql"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("SELECT 1;\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	res, err := NewScaffoldGenerator(cfg).Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"002_users.sql", "003_api_keys.sql"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Errorf("expected %s to be absent, stat error = %v", name, err)
+		}
+	}
+	wantSkipped := []string{
+		migrationDir + "/002_users.sql: migration number 002 is already used by 002_tenants.sql. Use the template from rum scaffold --diff to write the migration at the next free number.",
+		migrationDir + "/003_api_keys.sql: migration number 003 is already used by 003_users.sql. Use the template from rum scaffold --diff to write the migration at the next free number.",
+	}
+	if !slices.Equal(res.Skipped, wantSkipped) {
+		t.Errorf("skipped = %q, want %q", res.Skipped, wantSkipped)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "001_extensions.sql")); err != nil {
+		t.Errorf("expected 001_extensions.sql to be created: %v", err)
+	}
+}
+
 func TestBuildTemplateDataFeatures(t *testing.T) {
 	cfg := &config.ScaffoldConfig{
 		Variables: map[string]string{"AppName": "my-app"},
