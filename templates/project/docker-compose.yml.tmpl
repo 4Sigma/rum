@@ -26,12 +26,30 @@ services:
     ports:
       - 5432:5432
 
+  # MIGRATIONS (applies pending migrations and exits)
+  migrate:
+    container_name: "{{ .AppName }}-migrate"
+    build:
+      dockerfile: Dockerfile.migrate
+      context: ./backend/
+    env_file:
+      - ./backend/.env
+    environment:
+      - {{ .EnvPrefix }}_DB_HOST=db
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - {{ .AppName }}
+
   # GO BACKEND SERVER
   backend:
     container_name: "{{ .AppName }}-backend"
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 {{- if .Features.Session}}
       redis:
         condition: service_started

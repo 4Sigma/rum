@@ -187,10 +187,10 @@ func printResult(res *generator.Result, dir string) {
 	case res.ProjectExisted && len(res.Created) > 0:
 		fmt.Printf("\nNew files were added to an existing project. Your own code does not use them yet.\nThe edits to wire a feature in (server.go, serve.go, ...) are listed per feature in:\n  %s\nthen run go mod tidy -e, go generate and go mod tidy in backend/.\n", enablingFeaturesDoc)
 	case !res.ProjectExisted:
-		fmt.Printf("\nNext steps:\n  cd %s/backend && go mod tidy -e && go generate ./... && go mod tidy\n  go run . migrate up && go run . serve\n", dir)
+		fmt.Printf("\nNext steps:\n  cd %s/backend && go mod tidy -e && go generate ./... && go mod tidy\n  docker compose run --rm --build migrate\n  go run . serve\n", dir)
 	}
 	if len(res.Deleted) > 0 {
-		fmt.Printf("\nRum-owned files of disabled features were deleted: remove any references to them from your own code.\n")
+		fmt.Printf("\nRemove any references to deleted files from your own code. For upgrade instructions, see:\n  %s\n", enablingFeaturesDoc)
 	}
 }
 

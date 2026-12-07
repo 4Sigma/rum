@@ -1,0 +1,7 @@
+[database]
+host = {{`{{env "`}}{{.EnvPrefix}}_DB_HOST{{`"}}`}}
+port = {{`{{env "`}}{{.EnvPrefix}}_DB_PORT{{`"}}`}}
+user = {{`{{env "`}}{{.EnvPrefix}}_DB_USER{{`"}}`}}
+password = {{`{{env "`}}{{.EnvPrefix}}_DB_PASSWORD{{`"}}`}}
+database = {{`{{env "`}}{{.EnvPrefix}}_DB_NAME{{`"}}`}}
+sslmode = {{`{{env "`}}{{.EnvPrefix}}_DB_SSLMODE{{`"}}`}}

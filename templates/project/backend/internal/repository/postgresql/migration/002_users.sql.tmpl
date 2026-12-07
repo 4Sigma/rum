@@ -1,5 +1,4 @@
 {{- if .Features.Auth -}}
--- +goose Up
 CREATE TABLE users (
     id            uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
     email         citext      NOT NULL UNIQUE,
@@ -7,6 +6,6 @@ CREATE TABLE users (
     created_at    timestamptz NOT NULL DEFAULT now()
 );
 
--- +goose Down
+---- create above / drop below ----
 DROP TABLE users;
 {{- end}}

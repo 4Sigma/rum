@@ -1,5 +1,4 @@
 {{- if .Features.APIKey -}}
--- +goose Up
 CREATE TABLE api_keys (
     id         uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
     hash       bytea       NOT NULL UNIQUE,
@@ -11,6 +10,6 @@ CREATE TABLE api_keys (
 
 CREATE INDEX api_keys_user_id_idx ON api_keys (user_id);
 
--- +goose Down
+---- create above / drop below ----
 DROP TABLE api_keys;
 {{- end}}
