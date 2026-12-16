@@ -31,7 +31,9 @@ import (
 // want it protected: inside the authenticated group when authentication is
 // enabled. allowedOrigins are the browser origins that may open a WebSocket
 // (subscriptions) besides the server's own; it is unused without them.
-func NewGraphQLHandler(es graphql.ExecutableSchema, logger *slog.Logger, allowedOrigins []string) http.Handler {
+// configure runs last, for the app's own extensions and AroundOperations
+// hooks: they need the gqlgen server, which the returned handler hides.
+func NewGraphQLHandler(es graphql.ExecutableSchema, logger *slog.Logger, allowedOrigins []string, configure ...func(*handler.Server)) http.Handler {
 	srv := handler.New(es)
 	srv.AddTransport(transport.Options{})
 	srv.AddTransport(transport.POST{})
@@ -48,6 +50,9 @@ func NewGraphQLHandler(es graphql.ExecutableSchema, logger *slog.Logger, allowed
 	srv.SetRecoverFunc(graph.NewRecoverFunc(logger))
 	// Introspection feeds the playground; disable it if the schema is private.
 	srv.Use(extension.Introspection{})
+	for _, c := range configure {
+		c(srv)
+	}
 {{- if .Features.Subscriptions}}
 	return restrictWebSocketOrigin(srv, allowedOrigins)
 {{- else}}
