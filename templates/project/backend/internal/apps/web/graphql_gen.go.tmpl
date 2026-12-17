@@ -33,6 +33,9 @@ import (
 // (subscriptions) besides the server's own; it is unused without them.
 // configure runs last, for the app's own extensions and AroundOperations
 // hooks: they need the gqlgen server, which the returned handler hides.
+{{- if .Features.Subscriptions}}
+// Over a WebSocket only subscriptions run: queries and mutations go over HTTP.
+{{- end}}
 func NewGraphQLHandler(es graphql.ExecutableSchema, logger *slog.Logger, allowedOrigins []string, configure ...func(*handler.Server)) http.Handler {
 	srv := handler.New(es)
 	srv.AddTransport(transport.Options{})
@@ -50,6 +53,9 @@ func NewGraphQLHandler(es graphql.ExecutableSchema, logger *slog.Logger, allowed
 	srv.SetRecoverFunc(graph.NewRecoverFunc(logger))
 	// Introspection feeds the playground; disable it if the schema is private.
 	srv.Use(extension.Introspection{})
+{{- if .Features.Subscriptions}}
+	srv.AroundOperations(subscriptionsOnlyOverWebSocket)
+{{- end}}
 	for _, c := range configure {
 		c(srv)
 	}
@@ -100,6 +106,22 @@ func sameOrigin(r *http.Request) bool {
 	return err == nil && u.Host != "" && u.Host == r.Host
 }
 
+// subscriptionsOnlyOverWebSocket refuses queries and mutations arriving over a
+// WebSocket. The connection carries the identity loaded at the handshake and
+// EndWebSocketOnAuthLoss only rechecks it every interval, so a demoted or
+// deleted user could keep mutating on an open socket in the meantime; HTTP
+// authenticates every request. The operation's headers are the handshake's
+// for a WebSocket, and gqlgen picks that transport for any non-empty Upgrade
+// header, so the same test tells them apart. A plain HTTP request that sets
+// Upgrade is refused too: that fails closed.
+func subscriptionsOnlyOverWebSocket(ctx context.Context, next graphql.OperationHandler) graphql.ResponseHandler {
+	oc := graphql.GetOperationContext(ctx)
+	if oc.Headers.Get("Upgrade") == "" || oc.Operation.Operation == ast.Subscription {
+		return next(ctx)
+	}
+	return graphql.OneShot(graphql.ErrorResponse(ctx, "queries and mutations go over HTTP: only subscriptions run over WebSocket"))
+}
+
 // DefaultWebSocketRecheckInterval bounds how long a subscription outlives the
 // credentials that opened it.
 const DefaultWebSocketRecheckInterval = 30 * time.Second
@@ -112,6 +134,8 @@ const recheckTimeout = 10 * time.Second
 // logged-out session or a revoked API key would keep streaming. check fails
 // closed: any error, including an unreachable store, ends the connection and
 // the client has to reconnect. Plain HTTP requests pass through untouched.
+// Until the next check the stale identity can only feed subscriptions: see
+// subscriptionsOnlyOverWebSocket.
 //
 // check receives a clone of the handshake request on a fresh context, so
 // nothing loaded at the handshake (session data) can answer for the store.

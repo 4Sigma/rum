@@ -248,7 +248,8 @@ rewrites `web/graphql_gen.go` (WebSocket transport) and
 
 ```go
 // Authentication runs at the WebSocket handshake only: keep checking it
-// while subscriptions are open.
+// while subscriptions are open. (Queries and mutations are refused over
+// WebSocket: they go over HTTP, which authenticates every request.)
 h = EndWebSocketOnAuthLoss(h, DefaultWebSocketRecheckInterval, auth.Recheck(s.authOptions()), s.logger)
 ```
 
