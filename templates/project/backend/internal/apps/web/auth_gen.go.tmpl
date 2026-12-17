@@ -2,12 +2,17 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/alexedwards/scs/v2"
 	"github.com/rum-go-framework/httpx"
+	"github.com/rum-go-framework/password"
 	"github.com/rum-go-framework/session"
 )
 
@@ -26,18 +31,11 @@ type loginRequest struct {
 
 func (a SessionAuth) Login(w http.ResponseWriter, r *http.Request) {
 	var req loginRequest
-	if err := httpx.DecodeJSONBodyLimit(w, r, &req, 4<<10); err != nil {
-		var malformed *httpx.MalformedRequest
-		if errors.As(err, &malformed) {
-			httpx.JSONResponse(w, malformed.Msg, nil, malformed.Status)
-			return
-		}
-		a.Logger.ErrorContext(r.Context(), "reading login request", "error", err)
-		httpx.JSONResponse(w, "internal error", nil, http.StatusInternalServerError)
+	if !decodeRequest(w, r, &req, a.Logger) {
 		return
 	}
 
-	id, err := session.CheckCredentials(r.Context(), a.Store, req.Email, req.Password)
+	who, err := session.CheckCredentials(r.Context(), a.Store, req.Email, req.Password)
 	if err != nil {
 		// Whatever went wrong answers the same, so the response never tells
 		// an unknown user from a wrong password. Only the log knows.
@@ -48,7 +46,7 @@ func (a SessionAuth) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := session.Login(r.Context(), a.Sessions, id); err != nil {
+	if err := session.Login(r.Context(), a.Sessions, who); err != nil {
 		a.Logger.ErrorContext(r.Context(), "creating session", "error", err)
 		httpx.JSONResponse(w, "internal error", nil, http.StatusInternalServerError)
 		return
@@ -63,5 +61,181 @@ func (a SessionAuth) Logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSONResponse(w, "ok", nil)
+}
+
+// PasswordStore is what resetting a password needs from the user table.
+type PasswordStore interface {
+	// FindByLogin looks the account up by the email it was requested for.
+	session.CredentialStore
+	// PasswordHash returns the current hash, session.ErrUserNotFound for an
+	// unknown ID.
+	PasswordHash(ctx context.Context, id string) (string, error)
+	// ChangePassword stores newHash only if the stored hash is still oldHash,
+	// and reports whether it did. That condition, not the link store, is what
+	// makes a link work once.
+	ChangePassword(ctx context.Context, id, oldHash, newHash string) (changed bool, err error)
+}
+
+// PasswordReset serves "I forgot my password" and "set my password" for a
+// reset link or an invitation: Links.Issue with a longer TTL and the stored
+// hash of the invited user (empty) gives a link that Set redeems the same way.
+// Mount both handlers behind a per-IP rate limiter; RequestReset also limits
+// per email by itself. Use it through a pointer.
+type PasswordReset struct {
+	Links *session.Links
+	Store PasswordStore
+	// Send mails the link for token to email. It builds the URL and the text,
+	// and runs after the response was written.
+	Send func(ctx context.Context, email, token string) error
+	// CheckPassword is the password policy. Its error text is shown to the user.
+	CheckPassword func(password string) error
+	// TTL is how long a reset link stays valid.
+	TTL time.Duration
+	// EmailLimiter caps the requests per address, so that nobody can fill a
+	// mailbox from many IPs. It must not be nil.
+	EmailLimiter *httpx.RateLimiter
+	Logger       *slog.Logger
+
+	inflight atomic.Int32
+}
+
+const (
+	// maxResetJobs bounds the goroutines working for anonymous requests: a
+	// stuck mail server must not pile them up. Over the cap a request is
+	// dropped, and answered like any other.
+	maxResetJobs    = 16
+	resetJobTimeout = 30 * time.Second
+)
+
+type resetRequest struct {
+	Email string `json:"email"`
+}
+
+// RequestReset always answers the same, whether the account exists, the
+// address is limited or the work was dropped: the response must not tell which
+// addresses have an account. The lookup and the mail happen in the background
+// so that the response time does not tell either.
+func (p *PasswordReset) RequestReset(w http.ResponseWriter, r *http.Request) {
+	var req resetRequest
+	if !decodeRequest(w, r, &req, p.Logger) {
+		return
+	}
+	defer httpx.JSONResponse(w, "if the address belongs to an account, a link was sent to it", nil)
+
+	email := strings.TrimSpace(req.Email)
+	if email == "" {
+		return
+	}
+	// Only the limiter folds case: how addresses match is the Store's decision,
+	// and it must be the same one Login gets.
+	if ok, _ := p.EmailLimiter.Allow(strings.ToLower(email)); !ok {
+		return
+	}
+	if p.inflight.Add(1) > maxResetJobs {
+		p.inflight.Add(-1)
+		p.Logger.WarnContext(r.Context(), "password reset dropped: too many in flight")
+		return
+	}
+	// The request context ends with the response, which would cancel the job.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), resetJobTimeout)
+	go func() {
+		defer p.inflight.Add(-1)
+		defer cancel()
+		p.sendLink(ctx, email)
+	}()
+}
+
+// sendLink never logs the email or the token: both end up in log files.
+func (p *PasswordReset) sendLink(ctx context.Context, email string) {
+	id, hash, err := p.Store.FindByLogin(ctx, email)
+	if errors.Is(err, session.ErrUserNotFound) {
+		return
+	}
+	if err != nil {
+		p.Logger.ErrorContext(ctx, "password reset: finding user", "error", err)
+		return
+	}
+	token, err := p.Links.Issue(ctx, id, hash, p.TTL)
+	if err != nil {
+		p.Logger.ErrorContext(ctx, "password reset: issuing link", "error", err)
+		return
+	}
+	if err := p.Send(ctx, email, token); err != nil {
+		p.Logger.ErrorContext(ctx, "password reset: sending link", "error", err)
+	}
+}
+
+type setPasswordRequest struct {
+	Token    string `json:"token"`
+	Password string `json:"password"`
+}
+
+// Set changes the password for the holder of a link: 400 when the link is not
+// usable, 422 with the reason when the password is refused (the link stays
+// valid, so they can try again). It does not log anyone in; every session
+// opened with the old password ends because the stored hash changed.
+func (p *PasswordReset) Set(w http.ResponseWriter, r *http.Request) {
+	var req setPasswordRequest
+	if !decodeRequest(w, r, &req, p.Logger) {
+		return
+	}
+	ctx := r.Context()
+
+	// Before the policy and before hashing: Argon2id costs 64 MiB, which an
+	// anonymous request must not be able to spend.
+	id, oldHash, err := p.Links.Resolve(ctx, req.Token, p.Store.PasswordHash)
+	if errors.Is(err, session.ErrInvalidLink) {
+		httpx.JSONResponse(w, "this link is invalid or has expired", nil, http.StatusBadRequest)
+		return
+	}
+	if err != nil {
+		p.Logger.ErrorContext(ctx, "resolving password link", "error", err)
+		httpx.JSONResponse(w, "internal error", nil, http.StatusInternalServerError)
+		return
+	}
+	if err := p.CheckPassword(req.Password); err != nil {
+		httpx.JSONResponse(w, err.Error(), nil, http.StatusUnprocessableEntity)
+		return
+	}
+
+	newHash, err := password.Hash(req.Password)
+	if err != nil {
+		p.Logger.ErrorContext(ctx, "hashing password", "error", err)
+		httpx.JSONResponse(w, "internal error", nil, http.StatusInternalServerError)
+		return
+	}
+	changed, err := p.Store.ChangePassword(ctx, id, oldHash, newHash)
+	if err != nil {
+		p.Logger.ErrorContext(ctx, "changing password", "error", err)
+		httpx.JSONResponse(w, "internal error", nil, http.StatusInternalServerError)
+		return
+	}
+	if !changed {
+		// Someone else used this link, or changed the password, in between.
+		httpx.JSONResponse(w, "this link is invalid or has expired", nil, http.StatusBadRequest)
+		return
+	}
+	if err := p.Links.Delete(ctx, req.Token); err != nil {
+		// The link is dead anyway: it was bound to the old hash.
+		p.Logger.WarnContext(ctx, "deleting password link", "error", err)
+	}
+	httpx.JSONResponse(w, "ok", nil)
+}
+
+// decodeRequest reads the JSON body into dst and answers the error itself;
+// false means the response is written.
+func decodeRequest(w http.ResponseWriter, r *http.Request, dst any, logger *slog.Logger) bool {
+	err := httpx.DecodeJSONBodyLimit(w, r, dst, 4<<10)
+	if err == nil {
+		return true
+	}
+	var malformed *httpx.MalformedRequest
+	if errors.As(err, &malformed) {
+		httpx.JSONResponse(w, malformed.Msg, nil, malformed.Status)
+		return false
+	}
+	logger.ErrorContext(r.Context(), "reading request", "error", err)
+	httpx.JSONResponse(w, "internal error", nil, http.StatusInternalServerError)
+	return false
 }
 {{- end}}

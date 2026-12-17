@@ -8,4 +8,18 @@ RETURNING id;
 SELECT id, password_hash
 FROM users
 WHERE email = $1;
+{{- if .Features.Session}}
+
+-- name: GetPasswordHash :one
+SELECT password_hash
+FROM users
+WHERE id = $1;
+
+-- name: ChangePassword :execrows
+-- The old hash in the WHERE clause is what lets a password link work only
+-- once: of two concurrent changes, one finds zero rows to update.
+UPDATE users
+SET password_hash = sqlc.arg(new_hash)
+WHERE id = sqlc.arg(id) AND password_hash = sqlc.arg(old_hash);
+{{- end}}
 {{- end}}

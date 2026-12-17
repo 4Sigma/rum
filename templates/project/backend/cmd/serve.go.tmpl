@@ -59,6 +59,7 @@ func serve(ctx context.Context) error {
 		DB:     pool,
 {{- if .Features.Session}}
 		Redis:  rdb,
+		Mail:   newMailer(cfg.Mail),
 {{- end}}
 	})
 	if err != nil {

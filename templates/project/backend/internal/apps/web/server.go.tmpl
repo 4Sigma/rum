@@ -4,10 +4,17 @@
 package web
 
 import (
+{{- if .Features.Session}}
+	"context"
+	"errors"
+	"fmt"
+{{- end}}
 	"log/slog"
 	"net/http"
 {{- if .Features.Session}}
+	"strings"
 	"time"
+	"unicode/utf8"
 {{- end}}
 
 	"github.com/go-chi/chi/v5"
@@ -19,6 +26,7 @@ import (
 	"github.com/alexedwards/scs/goredisstore"
 	"github.com/alexedwards/scs/v2"
 	"github.com/redis/go-redis/v9"
+	"github.com/rum-go-framework/mail"
 	"github.com/rum-go-framework/session"
 {{- end}}
 
@@ -41,6 +49,8 @@ type Deps struct {
 	DB     *pgxpool.Pool
 {{- if .Features.Session}}
 	Redis  *redis.Client
+	// Mail sends the password reset links.
+	Mail mail.Sender
 {{- end}}
 }
 
@@ -54,7 +64,9 @@ type Server struct {
 {{- end}}
 {{- if .Features.Session}}
 	sessions *scs.SessionManager
+	links    *session.Links
 	redis    *redis.Client
+	mail     mail.Sender
 {{- end}}
 }
 
@@ -67,6 +79,9 @@ func NewHandler(d Deps) (http.Handler, error) {
 {{- if .Features.Session}}
 	s.redis = d.Redis
 	s.sessions = session.NewSessionManager(goredisstore.New(d.Redis))
+	// Its own key prefix: a token must never be readable as a session key.
+	s.links = session.NewLinks(goredisstore.NewWithPrefix(d.Redis, "pwlink:"))
+	s.mail = d.Mail
 {{- end}}
 	return s.router()
 }
@@ -118,6 +133,20 @@ func (s *Server) mountPublicRoutes(r chi.Router) {
 	loginLimiter := httpx.NewRateLimiter(10, time.Minute)
 	r.With(loginLimiter.Middleware(nil)).Post("/auth/login", sessionAuth.Login)
 	r.Post("/auth/logout", sessionAuth.Logout)
+
+	passwordReset := &PasswordReset{
+		Links:         s.links,
+		Store:         s.store,
+		Send:          s.sendPasswordLink,
+		CheckPassword: checkPassword,
+		TTL:           time.Hour,
+		EmailLimiter:  httpx.NewRateLimiter(3, time.Hour),
+		Logger:        s.logger,
+	}
+	requestLimiter := httpx.NewRateLimiter(5, time.Minute)
+	setLimiter := httpx.NewRateLimiter(10, time.Minute)
+	r.With(requestLimiter.Middleware(nil)).Post("/auth/password/request", passwordReset.RequestReset)
+	r.With(setLimiter.Middleware(nil)).Post("/auth/password/set", passwordReset.Set)
 {{- end}}
 {{- if .Features.GraphQL}}
 	// The playground is static HTML: public so a browser can open it, while
@@ -143,6 +172,7 @@ func (s *Server) authOptions() auth.Options {
 	return auth.Options{
 {{- if .Features.Session}}
 		Sessions: s.sessions,
+		Users:    s.store,
 {{- end}}
 {{- if .Features.APIKey}}
 		APIKeys:      s.store,
@@ -155,6 +185,33 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	// The authentication middleware guarantees the value is there.
 	ac, _ := auth.From(r.Context())
 	httpx.JSONResponse(w, "ok", ac)
+}
+{{- end}}
+{{- if .Features.Session}}
+
+// sendPasswordLink mails the page where a user sets a password: after a reset
+// request, or as the invitation of a new user (issue the link with a longer TTL
+// and the hash ""). The page is served by your frontend at /set-password, reads
+// the token and posts it with the new password to /api/auth/password/set.
+func (s *Server) sendPasswordLink(ctx context.Context, email, token string) error {
+	// The token sits in the fragment: browsers do not send it to a server, so
+	// it stays out of access logs and Referer headers.
+	link := strings.TrimRight(s.cfg.App.PublicURL, "/") + "/set-password#token=" + token
+	return s.mail.Send(ctx, mail.Message{
+		To:      []string{email},
+		Subject: "Set your {{.AppName}} password",
+		Text: fmt.Sprintf("Open this link to choose a password for {{.AppName}}:\n\n%s\n\n"+
+			"The link works once and expires. If you did not ask for it, ignore this email: nothing changes.\n", link),
+	})
+}
+
+// checkPassword is the password policy of new passwords; its message is shown
+// to the user.
+func checkPassword(pw string) error {
+	if utf8.RuneCountInString(pw) < 12 {
+		return errors.New("the password must have at least 12 characters")
+	}
+	return nil
 }
 {{- end}}
 {{- if .Features.GraphQL}}

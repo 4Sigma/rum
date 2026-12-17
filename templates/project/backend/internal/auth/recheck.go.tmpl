@@ -20,6 +20,7 @@ import (
 // clone on a fresh context, as EndWebSocketOnAuthLoss does.
 func Recheck(o Options) func(r *http.Request) error {
 	a := authenticator(o)
+	build := buildAuthContext(o)
 	return func(r *http.Request) error {
 {{- if .Features.Session}}
 		var token string
@@ -39,7 +40,7 @@ func Recheck(o Options) func(r *http.Request) error {
 		if s.IsZero() {
 			return authn.ErrUnauthenticated
 		}
-		_, err = buildAuthContext(r.Context(), s)
+		_, err = build(r.Context(), s)
 		return err
 	}
 }

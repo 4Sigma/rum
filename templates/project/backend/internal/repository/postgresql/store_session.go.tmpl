@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/google/uuid"
 	"github.com/rum-go-framework/db"
 	"github.com/rum-go-framework/session"
 
@@ -22,5 +23,36 @@ func (s *Store) FindByLogin(ctx context.Context, login string) (id, phcHash stri
 		return "", "", fmt.Errorf("finding user by email: %w", err)
 	}
 	return u.ID.String(), u.PasswordHash, nil
+}
+
+// PasswordHash returns the user's current password hash, or an error matching
+// session.ErrUserNotFound.
+func (s *Store) PasswordHash(ctx context.Context, id string) (string, error) {
+	uid, err := uuid.Parse(id)
+	if err != nil {
+		return "", session.ErrUserNotFound
+	}
+	hash, err := s.q.GetPasswordHash(ctx, sqlc.GetPasswordHashParams{ID: uid})
+	if errors.Is(db.Classify(err), db.ErrNotFound) {
+		return "", session.ErrUserNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("finding password hash: %w", err)
+	}
+	return hash, nil
+}
+
+// ChangePassword sets newHash if the stored hash is still oldHash, and reports
+// whether it did.
+func (s *Store) ChangePassword(ctx context.Context, id, oldHash, newHash string) (bool, error) {
+	uid, err := uuid.Parse(id)
+	if err != nil {
+		return false, session.ErrUserNotFound
+	}
+	n, err := s.q.ChangePassword(ctx, sqlc.ChangePasswordParams{ID: uid, OldHash: oldHash, NewHash: newHash})
+	if err != nil {
+		return false, fmt.Errorf("changing password: %w", err)
+	}
+	return n == 1, nil
 }
 {{- end}}

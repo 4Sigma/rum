@@ -5,6 +5,9 @@ package config
 import (
 	"errors"
 	"fmt"
+{{- if .Features.Session}}
+	"net/url"
+{{- end}}
 	"strings"
 
 	"github.com/joho/godotenv"
@@ -18,7 +21,14 @@ type Config struct {
 	App  AppConfig `mapstructure:"app"`
 }
 
-type AppConfig struct{}
+type AppConfig struct {
+{{- if .Features.Session}}
+	// PublicURL is where users reach the frontend, e.g. https://app.example.com.
+	// Links in emails start with it: it is configuration, never the Host
+	// header of the request, which a client controls.
+	PublicURL string `mapstructure:"public_url"`
+{{- end}}
+}
 
 // Load reads the config file at path, or ./config.yaml when path is empty and
 // the file exists, then overlays environment variables named
@@ -31,6 +41,9 @@ func Load(path, envPrefix string) (*Config, error) {
 	v := viper.New()
 	SetBaseDefaults(v)
 	// Declare the defaults of your own sections here, too.
+{{- if .Features.Session}}
+	v.SetDefault("app.public_url", "")
+{{- end}}
 	v.SetEnvPrefix(envPrefix)
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	v.AutomaticEnv()
@@ -59,5 +72,20 @@ func Load(path, envPrefix string) (*Config, error) {
 }
 
 func (c *Config) Validate() error {
-	return c.Base.Validate()
+	return errors.Join(
+		c.Base.Validate(),
+{{- if .Features.Session}}
+		c.App.Validate(),
+{{- end}}
+	)
 }
+{{- if .Features.Session}}
+
+func (c AppConfig) Validate() error {
+	u, err := url.Parse(c.PublicURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("app.public_url: %q is not an http(s) base URL", c.PublicURL)
+	}
+	return nil
+}
+{{- end}}

@@ -138,8 +138,15 @@ and (session) `web/auth_gen.go`.
   handler, err := web.NewHandler(web.Deps{
   	// ...
   	Redis: rdb,
+  	Mail:  newMailer(cfg.Mail),
   })
   ```
+
+- `internal/config/config.go`: the password links need the public URL of the
+  frontend. Add `PublicURL string \`mapstructure:"public_url"\`` to `AppConfig`,
+  `v.SetDefault("app.public_url", "")` in `Load`, an `AppConfig.Validate` that
+  requires an http(s) URL and call it from `Config.Validate`; set
+  `<PREFIX>_APP_PUBLIC_URL` in `.env`. `rum scaffold --diff` shows all of it.
 
 - `server.go`:
 
@@ -156,6 +163,8 @@ and (session) `web/auth_gen.go`.
 
   // NewHandler, next to s.store
   s.sessions = session.NewSessionManager(goredisstore.New(d.Redis))
+  s.links = session.NewLinks(goredisstore.NewWithPrefix(d.Redis, "pwlink:"))
+  s.mail = d.Mail
 
   // router(): first line inside r.Route("/api", ...)
   r.Use(s.sessions.LoadAndSave)
@@ -165,10 +174,24 @@ and (session) `web/auth_gen.go`.
   loginLimiter := httpx.NewRateLimiter(10, time.Minute)
   r.With(loginLimiter.Middleware(nil)).Post("/auth/login", sessionAuth.Login)
   r.Post("/auth/logout", sessionAuth.Logout)
+  // plus the password reset routes, see below
 
   // authOptions
-  return auth.Options{Sessions: s.sessions}
+  return auth.Options{Sessions: s.sessions, Users: s.store}
   ```
+
+- Password reset (`PasswordReset` in `web/auth_gen.go`). Add `Mail mail.Sender` to
+  `Deps`, `links *session.Links` and `mail mail.Sender` to `Server`, then take
+  `passwordReset` and its two routes, `sendPasswordLink` and `checkPassword`
+  from a fresh scaffold (`rum scaffold --diff` lists `server.go`).
+- `internal/auth/auth.go`: `Options` gets `Users` (an interface with
+  `PasswordHash`), and `buildAuthContext(o Options)` returns the function that
+  loads the user and refuses a session for which `session.MatchesPassword`
+  is false. `recheck.go` calls `buildAuthContext(o)` the same way.
+- The store: `GetPasswordHash` and `ChangePassword` in `sqlc/sql/users.sql`, and
+  `PasswordHash` and `ChangePassword` in `store_session.go`.
+- `go.mod`: `session` v0.2.0 or later. `session.Login` and `CheckCredentials`
+  changed: sessions opened before the upgrade end once.
 
 ### API keys
 

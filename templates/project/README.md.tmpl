@@ -8,7 +8,8 @@
 - Health probes (`/livez`, `/healthz`), structured logging, graceful shutdown
 - CORS and CSRF protection (`http.CrossOriginProtection`), security headers
 {{- if .Features.Session}}
-- Cookie sessions stored in Redis (`POST /api/auth/login`, `POST /api/auth/logout`)
+- Cookie sessions stored in Redis (`POST /api/auth/login`, `POST /api/auth/logout`), bound to the password they were opened with
+- Password reset by email (`POST /api/auth/password/request`, `POST /api/auth/password/set`), see "Password reset and invitations"
 {{- end}}
 {{- if .Features.APIKey}}
 - API keys sent as `Authorization: Bearer <token>`
@@ -68,7 +69,7 @@ edits yours. Which files to touch (exact snippets in the
 | Feature | Edit |
 | --- | --- |
 | `graphql` | `internal/apps/web/server.go`: mount `/playground` and `/graphql` |
-| `auth: [session]` (or `apikey`) | `cmd/root.go` (`newUserCmd()`), `internal/apps/web/server.go` (store, authz, authenticated group, `authOptions`); session also `cmd/serve.go` (Redis) and `docker-compose.yml` (redis service) |
+| `auth: [session]` (or `apikey`) | `cmd/root.go` (`newUserCmd()`), `internal/apps/web/server.go` (store, authz, authenticated group, `authOptions`); session also `cmd/serve.go` (Redis, `Mail`), the `app.public_url` setting and `docker-compose.yml` (redis service) |
 | add `apikey` to sessions | `server.go` (`authOptions`), `internal/auth/auth.go`, `cmd/user.go` (`newUserAPIKeyCmd()`) |
 | `subscriptions` | `server.go`: wrap the handler with `EndWebSocketOnAuthLoss` |
 
@@ -124,6 +125,11 @@ full list of keys is in `backend/internal/config/config_gen.go`.
 
 Set `{{.EnvPrefix}}_HTTP_ALLOWED_ORIGINS` to the browser origins of your frontend: it
 feeds CORS, CSRF protection{{if .Features.Subscriptions}} and the WebSocket origin check{{end}}.
+{{- if .Features.Session}}
+
+Set `{{.EnvPrefix}}_APP_PUBLIC_URL` to the address users open in the browser
+(`https://app.example.com`): password links start with it. It is required.
+{{- end}}
 
 ### Commands
 
@@ -139,6 +145,48 @@ go run . user apikey --email a@b.c --name ci   # prints the token once
 ```
 
 Apply pending database migrations with `docker compose run --rm --build migrate`.
+
+{{- if .Features.Session}}
+
+## Password reset and invitations
+
+`POST /api/auth/password/request` with `{"email": ...}` mails a one-time link, and
+always answers `200` with the same body, whether the account exists or not.
+`POST /api/auth/password/set` with `{"token": ..., "password": ...}` sets the
+password: `400` for a link that is invalid, expired or already used, `422` with
+the reason for a refused password (the link stays valid, so the user can try
+again). It does not sign anyone in. Changing a password ends every session
+opened with the old one, including open WebSockets: `buildAuthContext` in
+`internal/auth/auth.go` compares each session with the current password hash.
+Sessions from before this feature carry no such mark and end once.
+
+Your frontend serves the page the link opens:
+`<{{.EnvPrefix}}_APP_PUBLIC_URL>/set-password#token=<token>`. The token is in the
+fragment so that it reaches neither access logs nor `Referer`. The page reads it
+from `location.hash`, removes it from the address bar (`history.replaceState`),
+asks for the new password and posts both to `/api/auth/password/set`.
+The base URL is configuration (`app.public_url`), never the `Host` header.
+
+The password policy is `checkPassword` and the mail text is `sendPasswordLink`,
+both in `internal/apps/web/server.go`. The limits (per IP, and per email so
+nobody can fill a mailbox from many addresses) are in `mountPublicRoutes`.
+Mail is plain text, sent through the `mail.mode` settings: with mode `log` the
+link is printed to the log, use it in development only.
+
+An invitation is the same link with a longer lifetime, for a user created
+without a password. Who may invite, and the roles, are yours. In your invite
+handler, after checking the caller:
+
+```go
+id, err := s.store.CreateUser(ctx, email, "") // empty hash: cannot sign in yet
+if err != nil { /* db.ErrConflict: the email is taken */ }
+token, err := s.links.Issue(ctx, id.String(), "", 7*24*time.Hour)
+// mail the link: s.sendPasswordLink(ctx, email, token), or your own text
+```
+
+The invited user sets a password at the same page; until then logging in as
+them fails like for an unknown account.
+{{- end}}
 
 ## Development
 

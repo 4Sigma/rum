@@ -148,9 +148,11 @@ func sorted(s []string) []string {
 // valid Go, and be stable across re-runs.
 func TestEmbeddedTemplatesIdempotent(t *testing.T) {
 	for name, f := range map[string]*config.FeaturesConfig{
-		"none": nil,
-		"all":  {GraphQL: true, Subscriptions: true, Auth: []string{"session", "apikey"}},
-		"api":  {Auth: []string{"apikey"}},
+		"none":            nil,
+		"all":             {GraphQL: true, Subscriptions: true, Auth: []string{"session", "apikey"}},
+		"api":             {Auth: []string{"apikey"}},
+		"session":         {Auth: []string{"session"}},
+		"session+graphql": {GraphQL: true, Auth: []string{"session"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := &config.ScaffoldConfig{
